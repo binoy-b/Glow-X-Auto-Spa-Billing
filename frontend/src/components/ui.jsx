@@ -1,0 +1,62 @@
+import { useEffect } from 'react';
+import { X } from 'lucide-react';
+
+export function Modal({ title, onClose, children, footer, wide }) {
+  useEffect(() => {
+    const h = (e) => e.key === 'Escape' && onClose();
+    window.addEventListener('keydown', h);
+    return () => window.removeEventListener('keydown', h);
+  }, [onClose]);
+  return (
+    <div className="overlay" onMouseDown={(e) => e.target === e.currentTarget && onClose()}>
+      <div className={'modal' + (wide ? ' wide' : '')}>
+        <div className="modal-head">
+          <h3>{title}</h3>
+          <button className="btn icon sm" onClick={onClose} aria-label="Close"><X size={16} /></button>
+        </div>
+        <div className="modal-body">{children}</div>
+        {footer && <div className="modal-foot">{footer}</div>}
+      </div>
+    </div>
+  );
+}
+
+export function Stat({ icon: Icon, tone = 'cyan', label, value, sub, subClass }) {
+  return (
+    <div className="card stat">
+      <div className={`ico i-${tone}`}><Icon size={20} /></div>
+      <div className="lbl">{label}</div>
+      <div className="val">{value}</div>
+      {sub && <div className={'sub ' + (subClass || '')}>{sub}</div>}
+    </div>
+  );
+}
+
+export function Toast({ toast }) {
+  if (!toast) return null;
+  return <div className={'toast' + (toast.err ? ' err' : '')}>{toast.msg}</div>;
+}
+
+export function Empty({ icon: Icon, text }) {
+  return (
+    <div className="empty">
+      {Icon && <Icon size={36} />}
+      <div>{text}</div>
+    </div>
+  );
+}
+
+export function StatusBadge({ status }) {
+  const cls = status === 'Paid' ? 'b-green' : status === 'Pending' ? 'b-amber' : 'b-red';
+  return <span className={'badge ' + cls}>{status}</span>;
+}
+
+import { useState, useCallback } from 'react';
+export function useToast() {
+  const [toast, setToast] = useState(null);
+  const show = useCallback((msg, err = false) => {
+    setToast({ msg, err });
+    setTimeout(() => setToast(null), 2600);
+  }, []);
+  return [toast, show];
+}

@@ -1,0 +1,85 @@
+const mongoose = require('mongoose');
+const { Schema } = mongoose;
+
+// Expose Mongo's _id as a string `id` so the frontend API contract stays the same.
+const toJSON = {
+  versionKey: false,
+  transform: (_doc, ret) => {
+    ret.id = String(ret._id);
+    delete ret._id;
+    return ret;
+  },
+};
+
+const Service = mongoose.model(
+  'Service',
+  new Schema(
+    {
+      name: { type: String, required: true, trim: true },
+      category: { type: String, default: 'Wash' },
+      price: { type: Number, default: 0, min: 0 },
+      active: { type: Boolean, default: true },
+    },
+    { toJSON },
+  ),
+);
+
+const itemSchema = new Schema(
+  {
+    service_id: { type: String, default: null },
+    name: { type: String, required: true },
+    price: { type: Number, required: true },
+    qty: { type: Number, required: true, min: 1 },
+    amount: { type: Number, required: true },
+  },
+  { toJSON },
+);
+
+const Bill = mongoose.model(
+  'Bill',
+  new Schema(
+    {
+      bill_no: { type: String, required: true, unique: true },
+      customer_name: { type: String, default: '' },
+      customer_phone: { type: String, default: '' },
+      vehicle_no: { type: String, default: '' },
+      vehicle_type: { type: String, default: '' },
+      items: [itemSchema],
+      subtotal: { type: Number, default: 0 },
+      discount: { type: Number, default: 0 },
+      tax_percent: { type: Number, default: 0 },
+      tax_amount: { type: Number, default: 0 },
+      total: { type: Number, default: 0 },
+      payment_method: { type: String, enum: ['Cash', 'UPI', 'Card'], default: 'Cash' },
+      status: { type: String, enum: ['Paid', 'Pending'], default: 'Paid' },
+      notes: { type: String, default: '' },
+      bill_date: { type: String, required: true, index: true }, // YYYY-MM-DD
+    },
+    { toJSON, timestamps: true },
+  ),
+);
+
+const Expense = mongoose.model(
+  'Expense',
+  new Schema(
+    {
+      title: { type: String, required: true, trim: true },
+      category: { type: String, default: 'Other' },
+      amount: { type: Number, required: true, min: 0 },
+      payment_method: { type: String, default: 'Cash' },
+      notes: { type: String, default: '' },
+      expense_date: { type: String, required: true, index: true }, // YYYY-MM-DD
+    },
+    { toJSON, timestamps: true },
+  ),
+);
+
+const Setting = mongoose.model(
+  'Setting',
+  new Schema({ key: { type: String, required: true, unique: true }, value: { type: String, default: '' } }),
+);
+
+// Atomic per-day counter used for bill numbers (GX-YYYYMMDD-001)
+const Counter = mongoose.model('Counter', new Schema({ _id: String, seq: { type: Number, default: 0 } }));
+
+module.exports = { Service, Bill, Expense, Setting, Counter };

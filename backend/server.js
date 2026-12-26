@@ -1,0 +1,357 @@
+const express = require('express');
+const cors = require('cors');
+const path = require('path');
+const fs = require('fs');
+const mongoose = require('mongoose');
+const { connect } = require('./db');
+const { Service, Bill, Expense, Setting, Counter } = require('./models');
+
+const app = express();
+app.use(cors());
+app.use(express.json({ limit: '1mb' }));
+
+const round2 = (n) => Math.round((Number(n) + Number.EPSILON) * 100) / 100;
+const today = () => {
+  const d = new Date();
+  return new Date(d - d.getTimezoneOffset() * 60000).toISOString().slice(0, 10);
+};
+const escapeRegex = (s) => String(s).replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+const isId = (id) => mongoose.isValidObjectId(id);
+
+// async route wrapper: turns thrown errors into proper JSON responses
+const wrap = (fn) => (req, res) =>
+  Promise.resolve(fn(req, res)).catch((e) => {
+    if (e.name === 'CastError') return res.status(404).json({ error: 'Not found' });
+    if (e.name === 'ValidationError') return res.status(400).json({ error: e.message });
+    console.error(e);
+    res.status(500).json({ error: e.message });
+  });
+
+/* ---------------- Settings ---------------- */
+async function readSettings() {
+  const rows = await Setting.find().lean();
+  return Object.fromEntries(rows.map((r) => [r.key, r.value]));
+}
+
+app.get('/api/settings', wrap(async (req, res) => res.json(await readSettings())));
+
+app.put('/api/settings', wrap(async (req, res) => {
+  const entries = Object.entries(req.body || {}).filter(([k]) => k !== 'id');
+  if (entries.length) {
+    await Setting.bulkWrite(
+      entries.map(([key, value]) => ({
+        updateOne: { filter: { key }, update: { $set: { value: String(value ?? '') } }, upsert: true },
+      })),
+    );
+  }
+  res.json(await readSettings());
+}));
+
+/* ---------------- Services ---------------- */
+app.get('/api/services', wrap(async (req, res) => {
+  const filter = req.query.all === '1' ? {} : { active: true };
+  res.json(await Service.find(filter).sort({ category: 1, name: 1 }));
+}));
+
+app.post('/api/services', wrap(async (req, res) => {
+  const { name, category = 'Wash', price = 0 } = req.body;
+  if (!name || !String(name).trim()) return res.status(400).json({ error: 'Name is required' });
+  res.json(await Service.create({ name, category, price: Number(price) || 0 }));
+}));
+
+app.put('/api/services/:id', wrap(async (req, res) => {
+  const { name, category, price, active } = req.body;
+  const doc = await Service.findByIdAndUpdate(
+    req.params.id,
+    { name, category, price: Number(price) || 0, active: !!active },
+    { new: true, runValidators: true },
+  );
+  if (!doc) return res.status(404).json({ error: 'Service not found' });
+  res.json(doc);
+}));
+
+app.delete('/api/services/:id', wrap(async (req, res) => {
+  // Permanently delete service from database
+  const deletedService = await Service.findByIdAndDelete(req.params.id);
+
+  if (!deletedService) {
+    return res.status(404).json({ message: 'Service not found' });
+  }
+
+  res.json({
+    ok: true,
+    message: 'Service permanently deleted'
+  });
+}));
+
+/* ---------------- Bills ---------------- */
+async function nextBillNo(date) {
+  const ymd = date.replace(/-/g, '');
+  const c = await Counter.findOneAndUpdate({ _id: `bill-${ymd}` }, { $inc: { seq: 1 } }, { new: true, upsert: true });
+  return `GX-${ymd}-${String(c.seq).padStart(3, '0')}`;
+}
+
+app.get('/api/bills', wrap(async (req, res) => {
+  const { from, to, q, payment, status } = req.query;
+  const filter = {};
+  if (from || to) filter.bill_date = { ...(from && { $gte: from }), ...(to && { $lte: to }) };
+  if (payment) filter.payment_method = payment;
+  if (status) filter.status = status;
+  if (q) {
+    const rx = new RegExp(escapeRegex(q), 'i');
+    filter.$or = [{ bill_no: rx }, { customer_name: rx }, { vehicle_no: rx }, { customer_phone: rx }];
+  }
+  res.json(await Bill.find(filter).select('-items').sort({ bill_date: -1, createdAt: -1 }).limit(1000));
+}));
+
+app.get('/api/bills/:id', wrap(async (req, res) => {
+  if (!isId(req.params.id)) return res.status(404).json({ error: 'Bill not found' });
+  const bill = await Bill.findById(req.params.id);
+  if (!bill) return res.status(404).json({ error: 'Bill not found' });
+  res.json(bill);
+}));
+
+app.post('/api/bills', wrap(async (req, res) => {
+  const b = req.body;
+  if (!Array.isArray(b.items) || b.items.length === 0) {
+    return res.status(400).json({ error: 'Add at least one service' });
+  }
+  const date = /^\d{4}-\d{2}-\d{2}$/.test(b.bill_date || '') ? b.bill_date : today();
+  const items = b.items.map((i) => {
+    const price = Number(i.price) || 0;
+    const qty = Math.max(1, parseInt(i.qty, 10) || 1);
+    return { service_id: i.service_id ? String(i.service_id) : null, name: String(i.name), price, qty, amount: round2(price * qty) };
+  });
+  const subtotal = round2(items.reduce((s, i) => s + i.amount, 0));
+  const discount = Math.min(round2(b.discount || 0), subtotal);
+  const taxPercent = Number(b.tax_percent) || 0;
+  const taxAmount = round2(((subtotal - discount) * taxPercent) / 100);
+  const total = round2(subtotal - discount + taxAmount);
+
+  const bill = await Bill.create({
+    bill_no: await nextBillNo(date),
+    customer_name: b.customer_name || '',
+    customer_phone: b.customer_phone || '',
+    vehicle_no: (b.vehicle_no || '').toUpperCase(),
+    vehicle_type: b.vehicle_type || '',
+    items, subtotal, discount,
+    tax_percent: taxPercent, tax_amount: taxAmount, total,
+    payment_method: ['Cash', 'UPI', 'Card'].includes(b.payment_method) ? b.payment_method : 'Cash',
+    status: b.status === 'Pending' ? 'Pending' : 'Paid',
+    notes: b.notes || '',
+    bill_date: date,
+  });
+  res.json(bill);
+}));
+
+app.patch('/api/bills/:id/status', wrap(async (req, res) => {
+  const { status, payment_method } = req.body;
+  const set = {};
+  if (['Paid', 'Pending'].includes(status)) set.status = status;
+  if (['Cash', 'UPI', 'Card'].includes(payment_method)) set.payment_method = payment_method;
+  const bill = await Bill.findByIdAndUpdate(req.params.id, { $set: set }, { new: true });
+  if (!bill) return res.status(404).json({ error: 'Bill not found' });
+  res.json(bill);
+}));
+
+app.delete('/api/bills/:id', wrap(async (req, res) => {
+  await Bill.findByIdAndDelete(req.params.id);
+  res.json({ ok: true });
+}));
+
+/* ---------------- Expenses ---------------- */
+app.get('/api/expenses', wrap(async (req, res) => {
+  const { from, to, category, q } = req.query;
+  const filter = {};
+  if (from || to) filter.expense_date = { ...(from && { $gte: from }), ...(to && { $lte: to }) };
+  if (category) filter.category = category;
+  if (q) {
+    const rx = new RegExp(escapeRegex(q), 'i');
+    filter.$or = [{ title: rx }, { notes: rx }];
+  }
+  res.json(await Expense.find(filter).sort({ expense_date: -1, createdAt: -1 }).limit(2000));
+}));
+
+app.post('/api/expenses', wrap(async (req, res) => {
+  const { title, category = 'Other', amount, payment_method = 'Cash', notes = '', expense_date } = req.body;
+  if (!title || !(Number(amount) > 0)) return res.status(400).json({ error: 'Title and a positive amount are required' });
+  res.json(await Expense.create({
+    title, category, amount: round2(amount), payment_method, notes,
+    expense_date: /^\d{4}-\d{2}-\d{2}$/.test(expense_date || '') ? expense_date : today(),
+  }));
+}));
+
+app.put('/api/expenses/:id', wrap(async (req, res) => {
+  const { title, category, amount, payment_method, notes, expense_date } = req.body;
+  if (!title || !(Number(amount) > 0)) return res.status(400).json({ error: 'Title and a positive amount are required' });
+  const doc = await Expense.findByIdAndUpdate(
+    req.params.id,
+    { title, category, amount: round2(amount), payment_method, notes: notes || '', expense_date },
+    { new: true, runValidators: true },
+  );
+  if (!doc) return res.status(404).json({ error: 'Expense not found' });
+  res.json(doc);
+}));
+
+app.delete('/api/expenses/:id', wrap(async (req, res) => {
+  await Expense.findByIdAndDelete(req.params.id);
+  res.json({ ok: true });
+}));
+
+/* ---------------- Reports / Analytics ---------------- */
+// Income only counts bills with status 'Paid'. Pending bills are tracked separately.
+const dateRange = (field, from, to) => ({ [field]: { $gte: from, $lte: to } });
+const ifPaid = (value, extra) => ({
+  $sum: { $cond: [extra ? { $and: [{ $eq: ['$status', 'Paid'] }, extra] } : { $eq: ['$status', 'Paid'] }, value, 0] },
+});
+
+async function summary(from, to) {
+  const [[i = {}], [e = {}]] = await Promise.all([
+    Bill.aggregate([
+      { $match: dateRange('bill_date', from, to) },
+      {
+        $group: {
+          _id: null,
+          income: ifPaid('$total'),
+          paid_count: ifPaid(1),
+          discounts: ifPaid('$discount'),
+          cash: ifPaid('$total', { $eq: ['$payment_method', 'Cash'] }),
+          upi: ifPaid('$total', { $eq: ['$payment_method', 'UPI'] }),
+          card: ifPaid('$total', { $eq: ['$payment_method', 'Card'] }),
+          pending: { $sum: { $cond: [{ $eq: ['$status', 'Pending'] }, '$total', 0] } },
+          pending_count: { $sum: { $cond: [{ $eq: ['$status', 'Pending'] }, 1, 0] } },
+        },
+      },
+    ]),
+    Expense.aggregate([
+      { $match: dateRange('expense_date', from, to) },
+      { $group: { _id: null, expenses: { $sum: '$amount' }, expense_count: { $sum: 1 } } },
+    ]),
+  ]);
+  const income = i.income || 0;
+  const expenses = e.expenses || 0;
+  const bills = i.paid_count || 0;
+  return {
+    from, to,
+    income: round2(income),
+    expenses: round2(expenses),
+    profit: round2(income - expenses),
+    bills,
+    expense_count: e.expense_count || 0,
+    pending: round2(i.pending || 0),
+    pending_count: i.pending_count || 0,
+    discounts: round2(i.discounts || 0),
+    avg_bill: bills ? round2(income / bills) : 0,
+    payments: { cash: round2(i.cash || 0), upi: round2(i.upi || 0), card: round2(i.card || 0) },
+  };
+}
+
+// One row per calendar day in [from, to], zero-filled
+async function daily(from, to) {
+  const [b, e] = await Promise.all([
+    Bill.aggregate([
+      { $match: { ...dateRange('bill_date', from, to), status: 'Paid' } },
+      { $group: { _id: '$bill_date', income: { $sum: '$total' }, bills: { $sum: 1 } } },
+    ]),
+    Expense.aggregate([
+      { $match: dateRange('expense_date', from, to) },
+      { $group: { _id: '$expense_date', expenses: { $sum: '$amount' } } },
+    ]),
+  ]);
+  const inc = new Map(b.map((x) => [x._id, x]));
+  const exp = new Map(e.map((x) => [x._id, x]));
+  const out = [];
+  for (let t = Date.parse(from + 'T00:00:00Z'), end = Date.parse(to + 'T00:00:00Z'); t <= end; t += 86400000) {
+    const date = new Date(t).toISOString().slice(0, 10);
+    const income = round2(inc.get(date)?.income || 0);
+    const expenses = round2(exp.get(date)?.expenses || 0);
+    out.push({ date, income, expenses, bills: inc.get(date)?.bills || 0, profit: round2(income - expenses) });
+  }
+  return out;
+}
+
+function topServices(from, to, limit = 8) {
+  return Bill.aggregate([
+    { $match: { ...dateRange('bill_date', from, to), status: 'Paid' } },
+    { $unwind: '$items' },
+    { $group: { _id: '$items.name', qty: { $sum: '$items.qty' }, revenue: { $sum: '$items.amount' } } },
+    { $sort: { revenue: -1 } },
+    { $limit: limit },
+    { $project: { _id: 0, name: '$_id', qty: 1, revenue: { $round: ['$revenue', 2] } } },
+  ]);
+}
+
+function expenseByCategory(from, to) {
+  return Expense.aggregate([
+    { $match: dateRange('expense_date', from, to) },
+    { $group: { _id: '$category', amount: { $sum: '$amount' }, count: { $sum: 1 } } },
+    { $sort: { amount: -1 } },
+    { $project: { _id: 0, category: '$_id', count: 1, amount: { $round: ['$amount', 2] } } },
+  ]);
+}
+
+const monthBounds = (month) => {
+  const [y, m] = month.split('-').map(Number);
+  return { from: `${month}-01`, to: `${month}-${String(new Date(y, m, 0).getDate()).padStart(2, '0')}` };
+};
+
+app.get('/api/reports/summary', wrap(async (req, res) => {
+  const t = today();
+  res.json(await summary(req.query.from || t, req.query.to || t));
+}));
+
+app.get('/api/reports/range', wrap(async (req, res) => {
+  const t = today();
+  const from = req.query.from || t;
+  const to = req.query.to || t;
+  const [s, d, ts, ec] = await Promise.all([summary(from, to), daily(from, to), topServices(from, to), expenseByCategory(from, to)]);
+  res.json({ summary: s, daily: d, topServices: ts, expenseCategories: ec });
+}));
+
+app.get('/api/reports/daily', wrap(async (req, res) => {
+  const date = req.query.date || today();
+  const [s, bills, expenses, ts, ec] = await Promise.all([
+    summary(date, date),
+    Bill.find({ bill_date: date }).select('-items').sort({ createdAt: 1 }),
+    Expense.find({ expense_date: date }).sort({ createdAt: 1 }),
+    topServices(date, date),
+    expenseByCategory(date, date),
+  ]);
+  res.json({ date, summary: s, bills, expenses, topServices: ts, expenseCategories: ec });
+}));
+
+app.get('/api/reports/monthly', wrap(async (req, res) => {
+  const month = /^\d{4}-\d{2}$/.test(req.query.month || '') ? req.query.month : today().slice(0, 7);
+  const { from, to } = monthBounds(month);
+  const [s, d, ts, ec] = await Promise.all([summary(from, to), daily(from, to), topServices(from, to), expenseByCategory(from, to)]);
+  res.json({ month, from, to, summary: s, daily: d, topServices: ts, expenseCategories: ec });
+}));
+
+app.get('/api/reports/yearly', wrap(async (req, res) => {
+  const year = /^\d{4}$/.test(req.query.year || '') ? req.query.year : today().slice(0, 4);
+  const from = `${year}-01-01`;
+  const to = `${year}-12-31`;
+  const [days, s, ts] = await Promise.all([daily(from, to), summary(from, to), topServices(from, to)]);
+  const months = Array.from({ length: 12 }, (_, i) => ({ month: `${year}-${String(i + 1).padStart(2, '0')}`, income: 0, expenses: 0, bills: 0 }));
+  for (const d of days) {
+    const row = months[Number(d.date.slice(5, 7)) - 1];
+    row.income += d.income; row.expenses += d.expenses; row.bills += d.bills;
+  }
+  months.forEach((r) => { r.income = round2(r.income); r.expenses = round2(r.expenses); r.profit = round2(r.income - r.expenses); });
+  res.json({ year, months, summary: s, topServices: ts });
+}));
+
+app.get('/api/health', (req, res) =>
+  res.json({ ok: true, db: mongoose.connection.readyState === 1 ? 'connected' : 'disconnected' }));
+
+// Serve the built frontend in production
+const dist = path.join(__dirname, '..', 'frontend', 'dist');
+if (fs.existsSync(dist)) {
+  app.use(express.static(dist));
+  app.get(/^\/(?!api).*/, (req, res) => res.sendFile(path.join(dist, 'index.html')));
+}
+
+const PORT = process.env.PORT || 5000;
+connect().then(() => {
+  app.listen(PORT, () => console.log(`GlowX Billing running on http://localhost:${PORT}`));
+});

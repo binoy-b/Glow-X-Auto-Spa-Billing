@@ -82,4 +82,27 @@ const Setting = mongoose.model(
 // Atomic per-day counter used for bill numbers (GX-YYYYMMDD-001)
 const Counter = mongoose.model('Counter', new Schema({ _id: String, seq: { type: Number, default: 0 } }));
 
-module.exports = { Service, Bill, Expense, Setting, Counter };
+const User = mongoose.model(
+  'User',
+  new Schema(
+    {
+      email: { type: String, required: true, unique: true, lowercase: true, trim: true, maxlength: 254 },
+      password_hash: { type: String, required: true, select: false },
+      role: { type: String, enum: ['admin', 'staff'], default: 'staff', required: true },
+      active: { type: Boolean, default: true },
+      session_version: { type: Number, default: 0 },
+    },
+    {
+      timestamps: true,
+      toJSON: {
+        ...toJSON,
+        transform: (_doc, ret) => {
+          toJSON.transform(_doc, ret);
+          delete ret.password_hash;
+        },
+      },
+    },
+  ),
+);
+
+module.exports = { Service, Bill, Expense, Setting, Counter, User };

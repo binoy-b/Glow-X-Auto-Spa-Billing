@@ -1,6 +1,7 @@
 require('dotenv').config();
 const mongoose = require('mongoose');
-const { Service, Setting } = require('./models');
+const { Service, Setting, User } = require('./models');
+const { hashPassword, sessionSecret } = require('./security');
 
 const DEFAULT_SETTINGS = {
   business_name: 'Glow X Auto Spa',
@@ -28,6 +29,7 @@ const DEFAULT_SERVICES = [
 ];
 
 async function connect() {
+  sessionSecret();
   const uri = process.env.MONGODB_URI;
   if (!uri) {
     throw new Error('MONGODB_URI is not set. Configure it in the deployment environment.');
@@ -43,7 +45,8 @@ async function connect() {
   console.log(`✔ Connected to MongoDB (database: ${mongoose.connection.name})`);
 
   // Make sure indexes exist, then seed defaults (only if missing)
-  await Promise.all([Service.init(), Setting.init(), require('./models').Bill.init(), require('./models').Expense.init()]);
+  const { Bill, Expense } = require('./models');
+  await Promise.all([Service.init(), Setting.init(), Bill.init(), Expense.init(), User.init()]);
   await Setting.bulkWrite(
     Object.entries(DEFAULT_SETTINGS).map(([key, value]) => ({
       updateOne: { filter: { key }, update: { $setOnInsert: { key, value } }, upsert: true },
@@ -51,6 +54,23 @@ async function connect() {
   );
   if ((await Service.countDocuments()) === 0) {
     await Service.insertMany(DEFAULT_SERVICES.map(([name, category, price]) => ({ name, category, price })));
+  }
+
+  if (!(await User.exists({ role: 'admin', active: true }))) {
+    const email = String(process.env.ADMIN_EMAIL || '').trim().toLowerCase();
+    const password = process.env.ADMIN_PASSWORD || '';
+    if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email) || email.length > 254 || password.length < 12 || password.length > 256) {
+      throw new Error('No active admin exists. Set a valid ADMIN_EMAIL and an ADMIN_PASSWORD between 12 and 256 characters to bootstrap one.');
+    }
+    const password_hash = await hashPassword(password);
+    await User.updateOne(
+      { email },
+      { $setOnInsert: { email, password_hash, role: 'admin', active: true } },
+      { upsert: true },
+    );
+    if (!(await User.exists({ email, role: 'admin', active: true }))) {
+      throw new Error('ADMIN_EMAIL already belongs to a non-admin or inactive user.');
+    }
   }
 }
 

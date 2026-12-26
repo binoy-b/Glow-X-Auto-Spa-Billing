@@ -1,14 +1,17 @@
 import { useCallback, useEffect, useState } from 'react';
 import { Download, Eye, Printer, Receipt, Search, Trash2, CheckCircle2, FileX } from 'lucide-react';
 import { api } from '../api';
-import { Empty, Modal, StatusBadge, Toast, useToast } from '../components/ui.jsx';
+import { ConfirmDialog, Empty, Modal, StatusBadge, Toast, useToast } from '../components/ui.jsx';
 import Invoice from '../components/Invoice.jsx';
 import { usePrint } from '../printContext.js';
 import { useSettings } from '../settings.jsx';
+import { useAuth } from '../auth.jsx';
 import { addDays, downloadCSV, fmtDate, money, todayStr } from '../utils';
 
 export default function Bills() {
   const { settings } = useSettings();
+  const { user } = useAuth();
+  const isAdmin = user.role === 'admin';
   const m = (n) => money(n, settings.currency || '₹');
   const printBill = usePrint();
   const [toast, showToast] = useToast();
@@ -16,6 +19,7 @@ export default function Bills() {
   const [f, setF] = useState({ from: addDays(todayStr(), -30), to: todayStr(), q: '', payment: '', status: '' });
   const [rows, setRows] = useState([]);
   const [view, setView] = useState(null);
+  const [confirmDelete, setConfirmDelete] = useState(null);
 
   const load = useCallback(() => api.bills(f).then(setRows).catch((e) => showToast(e.message, true)), [f, showToast]);
   useEffect(() => { load(); }, [load]);
@@ -29,9 +33,10 @@ export default function Bills() {
     setView(nb); load(); showToast('Marked as paid');
   }
   async function remove(b) {
-    if (!confirm(`Delete bill ${b.bill_no}? This will also change your reports.`)) return;
-    await api.deleteBill(b.id);
-    setView(null); load(); showToast('Bill deleted');
+    try {
+      await api.deleteBill(b.id);
+      setConfirmDelete(null); setView(null); load(); showToast('Bill deleted');
+    } catch (e) { showToast(e.message, true); }
   }
   function exportCSV() {
     downloadCSV(`bills_${f.from}_to_${f.to}.csv`, [
@@ -92,13 +97,19 @@ export default function Bills() {
       {view && (
         <Modal wide title={`Bill ${view.bill_no}`} onClose={() => setView(null)}
           footer={<>
-            <button className="btn danger" onClick={() => remove(view)}><Trash2 size={16} /> Delete</button>
+            {isAdmin && <button className="btn danger" onClick={() => setConfirmDelete(view)}><Trash2 size={16} /> Delete</button>}
             {view.status !== 'Paid' && <button className="btn" onClick={() => markPaid(view)}><CheckCircle2 size={16} /> Mark paid</button>}
             <button className="btn" onClick={() => printBill(view, true)}><Receipt size={16} /> Receipt</button>
             <button className="btn primary" onClick={() => printBill(view, false)}><Printer size={16} /> Print A4</button>
           </>}>
           <Invoice bill={view} />
         </Modal>
+      )}
+      {confirmDelete && (
+        <ConfirmDialog title="Delete bill"
+          message={`Delete bill ${confirmDelete.bill_no}? This will also change your reports.`}
+          confirmText="Delete" danger onCancel={() => setConfirmDelete(null)}
+          onConfirm={() => remove(confirmDelete)} />
       )}
       <Toast toast={toast} />
     </>

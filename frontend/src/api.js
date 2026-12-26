@@ -1,11 +1,8 @@
 
-const API_BASE_URL = import.meta.env.DEV
-  ? ''
-  : (import.meta.env.VITE_API_URL || '').replace(/\/+$/, '');
-
 async function req(method, url, body) {
-  const res = await fetch(`${API_BASE_URL}/api${url}`, {
+  const res = await fetch(`/api${url}`, {
     method,
+    credentials: 'same-origin',
     headers: body ? { 'Content-Type': 'application/json' } : undefined,
     body: body ? JSON.stringify(body) : undefined,
   });
@@ -13,7 +10,12 @@ async function req(method, url, body) {
   const data = await res.json().catch(() => ({}));
 
   if (!res.ok) {
-    throw new Error(data.error || data.message || `Request failed (${res.status})`);
+    if (res.status === 401 && !url.startsWith('/auth/')) {
+      window.dispatchEvent(new Event('auth:expired'));
+    }
+    const error = new Error(data.error || data.message || `Request failed (${res.status})`);
+    error.status = res.status;
+    throw error;
   }
 
   return data;
@@ -31,6 +33,16 @@ const qs = (o = {}) => {
 };
 
 export const api = {
+  auth: {
+    me: () => req('GET', '/auth/me'),
+    login: (email, password) => req('POST', '/auth/login', { email, password }),
+    logout: () => req('POST', '/auth/logout'),
+  },
+
+  users: () => req('GET', '/users'),
+  addUser: (body) => req('POST', '/users', body),
+  updateUser: (id, body) => req('PATCH', `/users/${id}`, body),
+
   settings: () => req('GET', '/settings'),
   saveSettings: (b) => req('PUT', '/settings', b),
 

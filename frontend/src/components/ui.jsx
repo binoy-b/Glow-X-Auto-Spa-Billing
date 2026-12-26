@@ -21,6 +21,36 @@ export function Modal({ title, onClose, children, footer, wide }) {
   );
 }
 
+export function ConfirmDialog({ title, message, confirmText = 'Confirm', danger = false, onCancel, onConfirm }) {
+  const [busy, setBusy] = useState(false);
+
+  async function confirm() {
+    setBusy(true);
+    try {
+      await onConfirm();
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  return (
+    <Modal title={title} onClose={onCancel}
+      footer={<>
+        <button className="btn" onClick={onCancel} disabled={busy}>Cancel</button>
+        <button className={'btn' + (danger ? ' danger' : ' primary')} onClick={confirm} disabled={busy}>
+          {busy ? 'Please wait…' : confirmText}
+        </button>
+      </>}>
+      <p className="confirm-message">{message}</p>
+    </Modal>
+  );
+}
+
+export function FieldError({ id, children }) {
+  if (!children) return null;
+  return <div id={id} className="field-error" role="alert">{children}</div>;
+}
+
 export function Stat({ icon: Icon, tone = 'cyan', label, value, sub, subClass }) {
   return (
     <div className="card stat">

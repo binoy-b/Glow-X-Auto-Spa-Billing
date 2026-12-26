@@ -1,13 +1,21 @@
 const express = require('express');
-const cors = require('cors');
 const path = require('path');
 const fs = require('fs');
 const mongoose = require('mongoose');
 const { connect } = require('./db');
-const { Service, Bill, Expense, Setting, Counter } = require('./models');
+const { Service, Bill, Expense, Setting, Counter, User } = require('./models');
+const {
+  authenticate,
+  clearSessionCookie,
+  hashPassword,
+  publicUser,
+  requireRole,
+  setSessionCookie,
+  validatePassword,
+  verifyPassword,
+} = require('./security');
 
 const app = express();
-app.use(cors());
 app.use(express.json({ limit: '1mb' }));
 
 const round2 = (n) => Math.round((Number(n) + Number.EPSILON) * 100) / 100;
@@ -23,9 +31,31 @@ const wrap = (fn) => (req, res) =>
   Promise.resolve(fn(req, res)).catch((e) => {
     if (e.name === 'CastError') return res.status(404).json({ error: 'Not found' });
     if (e.name === 'ValidationError') return res.status(400).json({ error: e.message });
+    if (e.code === 11000) return res.status(409).json({ error: 'A record with that value already exists' });
     console.error(e);
     res.status(500).json({ error: e.message });
   });
+
+app.post('/api/auth/login', wrap(async (req, res) => {
+  const body = req.body || {};
+  const email = String(body.email || '').trim().toLowerCase();
+  const password = body.password;
+  const user = await User.findOne({ email, active: true }).select('+password_hash');
+  if (!user || !(await verifyPassword(password, user.password_hash))) {
+    return res.status(401).json({ error: 'Email or password is incorrect' });
+  }
+  setSessionCookie(res, user._id, user.session_version);
+  res.json({ user: publicUser(user) });
+}));
+
+app.post('/api/auth/logout', (req, res) => {
+  clearSessionCookie(res);
+  res.json({ ok: true });
+});
+
+app.get('/api/auth/me', authenticate, (req, res) => res.json({ user: req.user }));
+
+app.use('/api', authenticate);
 
 /* ---------------- Settings ---------------- */
 async function readSettings() {
@@ -35,7 +65,7 @@ async function readSettings() {
 
 app.get('/api/settings', wrap(async (req, res) => res.json(await readSettings())));
 
-app.put('/api/settings', wrap(async (req, res) => {
+app.put('/api/settings', requireRole('admin'), wrap(async (req, res) => {
   const entries = Object.entries(req.body || {}).filter(([k]) => k !== 'id');
   if (entries.length) {
     await Setting.bulkWrite(
@@ -49,17 +79,20 @@ app.put('/api/settings', wrap(async (req, res) => {
 
 /* ---------------- Services ---------------- */
 app.get('/api/services', wrap(async (req, res) => {
+  if (req.query.all === '1' && req.user.role !== 'admin') {
+    return res.status(403).json({ error: 'Admin access required' });
+  }
   const filter = req.query.all === '1' ? {} : { active: true };
   res.json(await Service.find(filter).sort({ category: 1, name: 1 }));
 }));
 
-app.post('/api/services', wrap(async (req, res) => {
+app.post('/api/services', requireRole('admin'), wrap(async (req, res) => {
   const { name, category = 'Wash', price = 0 } = req.body;
   if (!name || !String(name).trim()) return res.status(400).json({ error: 'Name is required' });
   res.json(await Service.create({ name, category, price: Number(price) || 0 }));
 }));
 
-app.put('/api/services/:id', wrap(async (req, res) => {
+app.put('/api/services/:id', requireRole('admin'), wrap(async (req, res) => {
   const { name, category, price, active } = req.body;
   const doc = await Service.findByIdAndUpdate(
     req.params.id,
@@ -70,7 +103,7 @@ app.put('/api/services/:id', wrap(async (req, res) => {
   res.json(doc);
 }));
 
-app.delete('/api/services/:id', wrap(async (req, res) => {
+app.delete('/api/services/:id', requireRole('admin'), wrap(async (req, res) => {
   // Permanently delete service from database
   const deletedService = await Service.findByIdAndDelete(req.params.id);
 
@@ -154,7 +187,7 @@ app.patch('/api/bills/:id/status', wrap(async (req, res) => {
   res.json(bill);
 }));
 
-app.delete('/api/bills/:id', wrap(async (req, res) => {
+app.delete('/api/bills/:id', requireRole('admin'), wrap(async (req, res) => {
   await Bill.findByIdAndDelete(req.params.id);
   res.json({ ok: true });
 }));
@@ -181,7 +214,7 @@ app.post('/api/expenses', wrap(async (req, res) => {
   }));
 }));
 
-app.put('/api/expenses/:id', wrap(async (req, res) => {
+app.put('/api/expenses/:id', requireRole('admin'), wrap(async (req, res) => {
   const { title, category, amount, payment_method, notes, expense_date } = req.body;
   if (!title || !(Number(amount) > 0)) return res.status(400).json({ error: 'Title and a positive amount are required' });
   const doc = await Expense.findByIdAndUpdate(
@@ -193,7 +226,7 @@ app.put('/api/expenses/:id', wrap(async (req, res) => {
   res.json(doc);
 }));
 
-app.delete('/api/expenses/:id', wrap(async (req, res) => {
+app.delete('/api/expenses/:id', requireRole('admin'), wrap(async (req, res) => {
   await Expense.findByIdAndDelete(req.params.id);
   res.json({ ok: true });
 }));
@@ -339,6 +372,72 @@ app.get('/api/reports/yearly', wrap(async (req, res) => {
   }
   months.forEach((r) => { r.income = round2(r.income); r.expenses = round2(r.expenses); r.profit = round2(r.income - r.expenses); });
   res.json({ year, months, summary: s, topServices: ts });
+}));
+
+/* ---------------- User management ---------------- */
+const validEmail = (email) => /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email);
+
+app.get('/api/users', requireRole('admin'), wrap(async (req, res) => {
+  const users = await User.find().sort({ email: 1 });
+  res.json(users.map(publicUser));
+}));
+
+app.post('/api/users', requireRole('admin'), wrap(async (req, res) => {
+  const body = req.body || {};
+  const email = String(body.email || '').trim().toLowerCase();
+  const { password, role = 'staff' } = body;
+  if (!validEmail(email) || email.length > 254) return res.status(400).json({ error: 'Enter a valid email address' });
+  if (!validatePassword(password)) return res.status(400).json({ error: 'Password must be at least 12 characters' });
+  if (!['admin', 'staff'].includes(role)) return res.status(400).json({ error: 'Role must be admin or staff' });
+
+  const user = await User.create({ email, password_hash: await hashPassword(password), role });
+  res.status(201).json(publicUser(user));
+}));
+
+app.patch('/api/users/:id', requireRole('admin'), wrap(async (req, res) => {
+  if (!isId(req.params.id)) return res.status(404).json({ error: 'User not found' });
+  const user = await User.findById(req.params.id);
+  if (!user) return res.status(404).json({ error: 'User not found' });
+
+  const body = req.body || {};
+  const { role, active, password } = body;
+  if (role === undefined && active === undefined && password === undefined) {
+    return res.status(400).json({ error: 'Provide a role, active state, or password to update' });
+  }
+  if (role !== undefined && !['admin', 'staff'].includes(role)) {
+    return res.status(400).json({ error: 'Role must be admin or staff' });
+  }
+  if (active !== undefined && typeof active !== 'boolean') {
+    return res.status(400).json({ error: 'Active must be true or false' });
+  }
+  if (password !== undefined && !validatePassword(password)) {
+    return res.status(400).json({ error: 'Password must be at least 12 characters' });
+  }
+
+  const nextRole = role === undefined ? user.role : role;
+  const nextActive = active === undefined ? user.active : active;
+  if (req.user.id === String(user._id) && (nextRole !== 'admin' || !nextActive)) {
+    return res.status(400).json({ error: 'You cannot disable or demote your own account' });
+  }
+  if (user.role === 'admin' && user.active && (nextRole !== 'admin' || !nextActive)) {
+    const otherActiveAdmins = await User.countDocuments({
+      _id: { $ne: user._id },
+      role: 'admin',
+      active: true,
+    });
+    if (otherActiveAdmins === 0) {
+      return res.status(400).json({ error: 'At least one active admin account must remain' });
+    }
+  }
+
+  if (role !== undefined) user.role = role;
+  if (active !== undefined) user.active = active;
+  if (password !== undefined) {
+    user.password_hash = await hashPassword(password);
+    user.session_version += 1;
+  }
+  await user.save();
+  res.json(publicUser(user));
 }));
 
 app.get('/api/health', (req, res) =>

@@ -2,8 +2,9 @@ import { useCallback, useEffect, useMemo, useState } from 'react';
 import { Download, Pencil, Plus, Trash2, Wallet, TrendingDown, CalendarDays } from 'lucide-react';
 import { Cell, Pie, PieChart, ResponsiveContainer, Tooltip } from 'recharts';
 import { api } from '../api';
-import { Empty, Modal, Stat, Toast, useToast } from '../components/ui.jsx';
+import { ConfirmDialog, Empty, FieldError, Modal, Stat, Toast, useToast } from '../components/ui.jsx';
 import { useSettings } from '../settings.jsx';
+import { useAuth } from '../auth.jsx';
 import { EXPENSE_CATEGORIES, PAYMENT_METHODS, downloadCSV, fmtDate, money, monthStr, todayStr } from '../utils';
 
 const COLORS = ['#0057d9', '#ef4444', '#f59e0b', '#8b5cf6', '#10b981', '#ec4899', '#6cd8fc', '#84cc16', '#f97316', '#64748b'];
@@ -11,6 +12,8 @@ const blank = () => ({ title: '', category: 'Supplies', amount: '', payment_meth
 
 export default function Expenses() {
   const { settings } = useSettings();
+  const { user } = useAuth();
+  const isAdmin = user.role === 'admin';
   const m = (n) => money(n, settings.currency || '₹');
   const [toast, showToast] = useToast();
 
@@ -19,6 +22,8 @@ export default function Expenses() {
   const [q, setQ] = useState('');
   const [rows, setRows] = useState([]);
   const [edit, setEdit] = useState(null); // form object (with optional id)
+  const [fieldErrors, setFieldErrors] = useState({});
+  const [confirmExpense, setConfirmExpense] = useState(null);
 
   const range = useMemo(() => {
     const [y, mo] = month.split('-').map(Number);
@@ -40,17 +45,29 @@ export default function Expenses() {
   }, [rows]);
 
   async function save() {
+    const errors = {};
+    if (!edit.title.trim()) errors.title = 'Expense title is required';
+    if (!edit.amount) errors.amount = 'Amount is required';
+    else if (!(Number(edit.amount) > 0)) errors.amount = 'Amount must be greater than zero';
+    setFieldErrors(errors);
+    if (Object.keys(errors).length) return;
+
     try {
       const body = { ...edit, amount: Number(edit.amount) };
       if (edit.id) await api.updateExpense(edit.id, body); else await api.addExpense(body);
-      setEdit(null); load(); showToast(edit.id ? 'Expense updated' : 'Expense added');
+      setEdit(null); setFieldErrors({}); load(); showToast(edit.id ? 'Expense updated' : 'Expense added');
     } catch (e) { showToast(e.message, true); }
   }
   async function remove(r) {
-    if (!confirm(`Delete expense "${r.title}"?`)) return;
-    await api.deleteExpense(r.id); load(); showToast('Expense deleted');
+    try {
+      await api.deleteExpense(r.id);
+      setConfirmExpense(null); load(); showToast('Expense deleted');
+    } catch (e) { showToast(e.message, true); }
   }
-  const set = (k) => (e) => setEdit({ ...edit, [k]: e.target.value });
+  const set = (k) => (e) => {
+    setEdit({ ...edit, [k]: e.target.value });
+    setFieldErrors((current) => ({ ...current, [k]: '' }));
+  };
 
   return (
     <>
@@ -61,7 +78,7 @@ export default function Expenses() {
             ['Date', 'Title', 'Category', 'Amount', 'Payment', 'Notes'],
             ...rows.map((r) => [r.expense_date, r.title, r.category, r.amount, r.payment_method, r.notes]),
           ])}><Download size={16} /> Export</button>
-          <button className="btn primary" onClick={() => setEdit(blank())}><Plus size={16} /> Add expense</button>
+          <button className="btn primary" onClick={() => { setFieldErrors({}); setEdit(blank()); }}><Plus size={16} /> Add expense</button>
         </div>
       </div>
 
@@ -97,8 +114,10 @@ export default function Expenses() {
                       <td className="num"><b>{m(r.amount)}</b></td>
                       <td className="num">
                         <div className="row" style={{ justifyContent: 'flex-end', gap: 6, flexWrap: 'nowrap' }}>
-                          <button className="btn icon sm" onClick={() => setEdit({ ...r })}><Pencil size={14} /></button>
-                          <button className="btn icon sm danger" onClick={() => remove(r)}><Trash2 size={14} /></button>
+                          {isAdmin && <>
+                            <button className="btn icon sm" onClick={() => setEdit({ ...r })}><Pencil size={14} /></button>
+                            <button className="btn icon sm danger" onClick={() => setConfirmExpense(r)}><Trash2 size={14} /></button>
+                          </>}
                         </div>
                       </td>
                     </tr>
@@ -135,17 +154,31 @@ export default function Expenses() {
       </div>
 
       {edit && (
-        <Modal title={edit.id ? 'Edit expense' : 'Add expense'} onClose={() => setEdit(null)}
+        <Modal title={edit.id ? 'Edit expense' : 'Add expense'} onClose={() => { setEdit(null); setFieldErrors({}); }}
           footer={<><button className="btn" onClick={() => setEdit(null)}>Cancel</button><button className="btn primary" onClick={save}>Save expense</button></>}>
           <div className="form-grid">
-            <div className="full"><label className="f">What was it for?</label><input autoFocus value={edit.title} onChange={set('title')} placeholder="e.g. Car shampoo 20L" /></div>
-            <div><label className="f">Amount ({settings.currency || '₹'})</label><input type="number" min="0" value={edit.amount} onChange={set('amount')} /></div>
+            <div className="full"><label className="f" htmlFor="expense-title">What was it for?</label><input id="expense-title" autoFocus value={edit.title}
+              className={fieldErrors.title ? 'input-error' : ''} aria-invalid={!!fieldErrors.title}
+              aria-describedby={fieldErrors.title ? 'expense-title-error' : undefined}
+              onChange={set('title')} placeholder="e.g. Car shampoo 20L" />
+              <FieldError id="expense-title-error">{fieldErrors.title}</FieldError></div>
+            <div><label className="f" htmlFor="expense-amount">Amount ({settings.currency || '₹'})</label><input id="expense-amount" type="number" min="0" value={edit.amount}
+              className={fieldErrors.amount ? 'input-error' : ''} aria-invalid={!!fieldErrors.amount}
+              aria-describedby={fieldErrors.amount ? 'expense-amount-error' : undefined}
+              onChange={set('amount')} />
+              <FieldError id="expense-amount-error">{fieldErrors.amount}</FieldError></div>
             <div><label className="f">Date</label><input type="date" value={edit.expense_date} onChange={set('expense_date')} /></div>
             <div><label className="f">Category</label><select value={edit.category} onChange={set('category')}>{EXPENSE_CATEGORIES.map((c) => <option key={c}>{c}</option>)}</select></div>
             <div><label className="f">Paid by</label><select value={edit.payment_method} onChange={set('payment_method')}>{PAYMENT_METHODS.map((c) => <option key={c}>{c}</option>)}</select></div>
             <div className="full"><label className="f">Notes</label><textarea value={edit.notes} onChange={set('notes')} placeholder="Optional" /></div>
           </div>
         </Modal>
+      )}
+      {confirmExpense && (
+        <ConfirmDialog title="Delete expense"
+          message={`Delete expense "${confirmExpense.title}"?`}
+          confirmText="Delete" danger onCancel={() => setConfirmExpense(null)}
+          onConfirm={() => remove(confirmExpense)} />
       )}
       <Toast toast={toast} />
     </>

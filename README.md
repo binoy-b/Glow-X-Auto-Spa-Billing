@@ -37,6 +37,19 @@ npm run dev:frontend     # UI   -> http://localhost:5173
 npm start                # http://localhost:5000
 ```
 
+## Deploy to Vercel
+Deploy the backend and frontend as separate Vercel projects:
+
+1. For the backend project, set **Root Directory** to `backend` and configure
+   `MONGODB_URI` (and optionally `MONGODB_DB`) in its Environment Variables. The
+   API check is available at `/api/health`.
+2. For the frontend project, set **Root Directory** to `frontend`. Set
+   `VITE_API_URL` to the backend project's deployment URL (no trailing slash),
+   then redeploy the frontend. The checked-in `frontend/.env.production` is a
+   production default; a Vercel environment variable overrides it.
+3. If Vercel Deployment Protection is enabled for the backend, allow the
+   frontend to access the API or disable protection for that deployment.
+
 ## Notes
 - Income counts only **Paid** bills. Pending bills are tracked separately.
 - Bill numbers look like `GX-20261220-001` and are generated atomically per day.

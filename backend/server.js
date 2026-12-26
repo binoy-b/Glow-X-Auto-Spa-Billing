@@ -7,12 +7,7 @@ const { connect } = require('./db');
 const { Service, Bill, Expense, Setting, Counter } = require('./models');
 
 const app = express();
-app.use(cors({
-  origin: [
-    'http://localhost:5173',
-    'https://YOUR-FRONTEND-DOMAIN.vercel.app'
-  ]
-}));
+app.use(cors());
 app.use(express.json({ limit: '1mb' }));
 
 const round2 = (n) => Math.round((Number(n) + Number.EPSILON) * 100) / 100;
@@ -349,6 +344,9 @@ app.get('/api/reports/yearly', wrap(async (req, res) => {
 app.get('/api/health', (req, res) =>
   res.json({ ok: true, db: mongoose.connection.readyState === 1 ? 'connected' : 'disconnected' }));
 
+app.get('/', (req, res) =>
+  res.json({ ok: true, service: 'GlowX Billing API', health: '/api/health' }));
+
 // Serve the built frontend in production
 const dist = path.join(__dirname, '..', 'frontend', 'dist');
 if (fs.existsSync(dist)) {
@@ -356,7 +354,14 @@ if (fs.existsSync(dist)) {
   app.get(/^\/(?!api).*/, (req, res) => res.sendFile(path.join(dist, 'index.html')));
 }
 
-const PORT = process.env.PORT || 5000;
-connect().then(() => {
-  app.listen(PORT, () => console.log(`GlowX Billing running on http://localhost:${PORT}`));
-});
+if (require.main === module) {
+  const PORT = process.env.PORT || 5000;
+  connect()
+    .then(() => app.listen(PORT, () => console.log(`GlowX Billing running on http://localhost:${PORT}`)))
+    .catch((error) => {
+      console.error('Could not start GlowX Billing:', error.message);
+      process.exitCode = 1;
+    });
+}
+
+module.exports = app;

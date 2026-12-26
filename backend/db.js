@@ -30,8 +30,7 @@ const DEFAULT_SERVICES = [
 async function connect() {
   const uri = process.env.MONGODB_URI;
   if (!uri) {
-    console.error('\n✖ MONGODB_URI is not set.\n  Copy backend/.env.example to backend/.env and paste your MongoDB Atlas connection string.\n');
-    process.exit(1);
+    throw new Error('MONGODB_URI is not set. Configure it in the deployment environment.');
   }
   try {
     await mongoose.connect(uri, {
@@ -39,9 +38,7 @@ async function connect() {
       serverSelectionTimeoutMS: 10000,
     });
   } catch (e) {
-    console.error('\n✖ Could not connect to MongoDB:', e.message);
-    console.error('  Check: (1) username/password in the URI, (2) Atlas → Network Access allows your IP, (3) the cluster is running.\n');
-    process.exit(1);
+    throw new Error(`Could not connect to MongoDB: ${e.message}`);
   }
   console.log(`✔ Connected to MongoDB (database: ${mongoose.connection.name})`);
 

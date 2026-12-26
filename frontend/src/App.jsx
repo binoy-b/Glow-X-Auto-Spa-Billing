@@ -33,7 +33,7 @@ function AppRouter() {
   const auth = useAuth();
   const location = useLocation();
 
-  if (auth.loading) return <div className="auth-page"><div className="auth-message">Checking sign-in…</div></div>;
+  if (auth.loading && !auth.user) return <Login />;
   if (auth.loadError) {
     return (
       <div className="auth-page">

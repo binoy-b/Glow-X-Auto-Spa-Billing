@@ -1,8 +1,20 @@
 {
   "rewrites": [
     {
+      "source": "/billing/api/:path*",
+      "destination": "https://glow-x-auto-spa-billing-backend-570qvdad8-binoy-bs-projects.vercel.app/api/:path*"
+    },
+    {
       "source": "/api/:path*",
       "destination": "https://glow-x-auto-spa-billing-backend-570qvdad8-binoy-bs-projects.vercel.app/api/:path*"
+    },
+    {
+      "source": "/billing/assets/:path*",
+      "destination": "/assets/:path*"
+    },
+    {
+      "source": "/billing/:path*",
+      "destination": "/"
     },
     {
       "source": "/(.*)",

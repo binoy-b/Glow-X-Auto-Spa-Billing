@@ -47,8 +47,9 @@ npm start                # http://localhost:5000
 ```
 
 The Vite development server proxies `/api` to `http://localhost:5000`. The frontend
-uses same-origin `/api` requests in development and production so the HttpOnly
-session cookie works without exposing it to JavaScript.
+uses same-origin API requests in development and production so the HttpOnly
+session cookie works without exposing it to JavaScript. Production assets and routes
+are based under `/billing`.
 
 ## Deploy to Vercel
 Deploy the backend and frontend as separate Vercel projects:
@@ -58,14 +59,32 @@ Deploy the backend and frontend as separate Vercel projects:
    `ADMIN_PASSWORD` in its Environment Variables. Generate a fresh session secret
    with `node -e "console.log(require('crypto').randomBytes(48).toString('base64url'))"`.
 2. For the frontend project, set **Root Directory** to `frontend` and deploy the
-   included `frontend/vercel.json` rewrite. It proxies `/api/*` to the backend so
-   browser requests and the session cookie remain same-origin. Update its
-   destination if your backend deployment URL changes.
-3. Disable Vercel Deployment Protection on the backend deployment. The API itself
-   enforces the application login, so Vercel's interactive SSO redirect must not
-   intercept requests from the frontend.
+   included `frontend/vercel.json`. It proxies `/api/*` to the backend. Update the
+   backend destination if its production domain changes.
+3. Disable Vercel Deployment Protection on the backend and billing frontend
+   production deployments. The app itself enforces login, so Vercel's interactive
+   SSO redirect must not intercept requests.
 4. After the first successful backend start creates the initial Admin, sign in at
    the frontend URL and manage additional accounts from **Users**.
+5. To serve the app at `www.glowxautspa.in/billing`, add these rewrites to the
+   Vercel project that currently owns `www.glowxautspa.in`, before its catch-all
+   rewrite. Replace the destination with the billing frontend project's stable
+   production domain:
+   ```json
+   "rewrites": [
+     {
+       "source": "/billing",
+       "destination": "https://<billing-frontend-production-domain>"
+     },
+     {
+       "source": "/billing/:path*",
+       "destination": "https://<billing-frontend-production-domain>/:path*"
+     }
+   ]
+   ```
+   Add these entries before any catch-all rewrite in that project's existing
+   `vercel.json`. The billing frontend deployment must be publicly reachable; the
+   app's login screen handles user authentication.
 
 ## Notes
 - Income counts only **Paid** bills. Pending bills are tracked separately.

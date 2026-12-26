@@ -1,6 +1,8 @@
 
+import { APP_BASE_PATH } from './basePath.js';
+
 async function req(method, url, body) {
-  const res = await fetch(`/api${url}`, {
+  const res = await fetch(`${APP_BASE_PATH}/api${url}`, {
     method,
     credentials: 'same-origin',
     headers: body ? { 'Content-Type': 'application/json' } : undefined,

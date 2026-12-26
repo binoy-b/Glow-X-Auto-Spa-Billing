@@ -37,6 +37,9 @@ npm run dev:frontend     # UI   -> http://localhost:5173
 npm start                # http://localhost:5000
 ```
 
+The Vite development server proxies `/api` to `http://localhost:5000`. Production
+builds use `VITE_API_URL` to reach the deployed backend.
+
 ## Deploy to Vercel
 Deploy the backend and frontend as separate Vercel projects:
 

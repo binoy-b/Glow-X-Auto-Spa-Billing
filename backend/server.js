@@ -7,7 +7,12 @@ const { connect } = require('./db');
 const { Service, Bill, Expense, Setting, Counter } = require('./models');
 
 const app = express();
-app.use(cors());
+app.use(cors({
+  origin: [
+    'http://localhost:5173',
+    'https://YOUR-FRONTEND-DOMAIN.vercel.app'
+  ]
+}));
 app.use(express.json({ limit: '1mb' }));
 
 const round2 = (n) => Math.round((Number(n) + Number.EPSILON) * 100) / 100;

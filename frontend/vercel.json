@@ -2,7 +2,7 @@
   "rewrites": [
     {
       "source": "/api/:path*",
-      "destination": "https://glow-x-auto-spa-billing-backend-88wrpwwch-binoy-bs-projects.vercel.app/api/:path*"
+      "destination": "https://glow-x-auto-spa-billing-backend-ewfcawz5r-binoy-bs-projects.vercel.app/api/:path*"
     },
     {
       "source": "/(.*)",

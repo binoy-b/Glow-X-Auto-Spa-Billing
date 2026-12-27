@@ -74,6 +74,39 @@ const Expense = mongoose.model(
   ),
 );
 
+const Enquiry = mongoose.model(
+  'Enquiry',
+  new Schema(
+    {
+      name: { type: String, required: true, trim: true, maxlength: 100 },
+      email: { type: String, default: '', trim: true, lowercase: true, maxlength: 254 },
+      phone: { type: String, required: true, trim: true, maxlength: 32 },
+      subject: { type: String, required: true, trim: true, maxlength: 160 },
+      message: { type: String, required: true, trim: true, maxlength: 3000 },
+      status: { type: String, enum: ['New', 'Contacted', 'Resolved'], default: 'New' },
+    },
+    { toJSON, timestamps: true },
+  ),
+);
+
+const Booking = mongoose.model(
+  'Booking',
+  new Schema(
+    {
+      name: { type: String, required: true, trim: true, maxlength: 100 },
+      email: { type: String, default: '', trim: true, lowercase: true, maxlength: 254 },
+      phone: { type: String, required: true, trim: true, maxlength: 32 },
+      vehicle: { type: String, required: true, trim: true, maxlength: 160 },
+      service: { type: String, required: true, trim: true, maxlength: 160 },
+      booking_date: { type: String, required: true, match: /^\d{4}-\d{2}-\d{2}$/ },
+      time_slot: { type: String, required: true, trim: true, maxlength: 40 },
+      notes: { type: String, default: '', trim: true, maxlength: 3000 },
+      status: { type: String, enum: ['New', 'Confirmed', 'Completed', 'Cancelled'], default: 'New' },
+    },
+    { toJSON, timestamps: true },
+  ),
+);
+
 const Setting = mongoose.model(
   'Setting',
   new Schema({ key: { type: String, required: true, unique: true }, value: { type: String, default: '' } }),
@@ -105,4 +138,4 @@ const User = mongoose.model(
   ),
 );
 
-module.exports = { Service, Bill, Expense, Setting, Counter, User };
+module.exports = { Service, Bill, Expense, Enquiry, Booking, Setting, Counter, User };

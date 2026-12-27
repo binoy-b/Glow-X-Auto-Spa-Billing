@@ -86,6 +86,7 @@ export default function NewBill() {
             {cats.map((c) => <button key={c} className={'chip' + (cat === c ? ' on' : '')} onClick={() => setCat(c)}>{c}</button>)}
           </div>
           <div className="svc-grid">
+            {visible.length === 0 && <Empty icon={ShoppingBag} text={q ? 'No services match your search' : 'No services available yet'} />}
             {visible.map((s) => (
               <button key={s.id} className="svc" onClick={() => add(s)}>
                 <small>{s.category}</small>

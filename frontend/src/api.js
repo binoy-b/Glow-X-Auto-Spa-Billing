@@ -56,8 +56,15 @@ export const api = {
   bills: (f) => req('GET', '/bills' + qs(f)),
   bill: (id) => req('GET', `/bills/${id}`),
   addBill: (b) => req('POST', '/bills', b),
+  updateBill: (id, b) => req('PUT', `/bills/${id}`, b),
   updateBillStatus: (id, b) => req('PATCH', `/bills/${id}/status`, b),
   deleteBill: (id) => req('DELETE', `/bills/${id}`),
+
+  enquiries: (f) => req('GET', '/enquiries' + qs(f)),
+  updateEnquiryStatus: (id, status) => req('PATCH', `/enquiries/${id}/status`, { status }),
+
+  bookings: (f) => req('GET', '/bookings' + qs(f)),
+  updateBookingStatus: (id, status) => req('PATCH', `/bookings/${id}/status`, { status }),
 
   expenses: (f) => req('GET', '/expenses' + qs(f)),
   addExpense: (b) => req('POST', '/expenses', b),

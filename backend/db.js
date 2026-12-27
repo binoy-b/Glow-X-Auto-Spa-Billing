@@ -1,6 +1,6 @@
 require('dotenv').config();
 const mongoose = require('mongoose');
-const { Service, Setting, User } = require('./models');
+const { Service, Setting, User, Bill, Expense, Enquiry, Booking } = require('./models');
 const { hashPassword, sessionSecret } = require('./security');
 
 const DEFAULT_SETTINGS = {
@@ -45,8 +45,15 @@ async function connect() {
   console.log(`✔ Connected to MongoDB (database: ${mongoose.connection.name})`);
 
   // Make sure indexes exist, then seed defaults (only if missing)
-  const { Bill, Expense } = require('./models');
-  await Promise.all([Service.init(), Setting.init(), Bill.init(), Expense.init(), User.init()]);
+  await Promise.all([
+    Service.init(),
+    Setting.init(),
+    Bill.init(),
+    Expense.init(),
+    Enquiry.init(),
+    Booking.init(),
+    User.init(),
+  ]);
   await Setting.bulkWrite(
     Object.entries(DEFAULT_SETTINGS).map(([key, value]) => ({
       updateOne: { filter: { key }, update: { $setOnInsert: { key, value } }, upsert: true },

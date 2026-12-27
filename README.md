@@ -6,6 +6,7 @@ React (Vite) frontend + Node/Express backend + **MongoDB Atlas** database (via M
 - **New Bill**: tap services, custom items, qty, discount, GST %, Cash/UPI/Card, Paid/Pending
 - **Save & Print**: A4 invoice or 80mm thermal receipt
 - **Bills**: search, filter by date/payment/status, view, reprint, mark paid, delete, CSV export
+- **Enquiries** and **Bookings**: receive Auto Spa website submissions, search them, and update their status
 - **Expenses** (separate menu): add/edit/delete, categories, monthly view, chart, CSV export
 - **Reports & Analytics**: Daily, Monthly, Yearly — income, expenses, profit, cash/UPI/card split,
   top services, expense categories, charts, print and CSV export
@@ -46,18 +47,27 @@ npm run dev:frontend     # UI   -> http://localhost:5173
 npm start                # http://localhost:5000
 ```
 
-The Vite development server proxies `/api` to `http://localhost:5000`. The frontend
-uses same-origin API requests in development and production so the HttpOnly
-session cookie works without exposing it to JavaScript. Production assets and routes
-are based under `/billing`.
+Both Vite development servers proxy `/api` to `http://localhost:5000`. The billing
+frontend uses same-origin API requests in development and production so the HttpOnly
+session cookie works without exposing it to JavaScript. For production Auto Spa
+website submissions, set `VITE_BILLING_API_URL` to the billing backend origin and
+allow the website's exact origin in `WEBSITE_ORIGINS`. Production billing assets and
+routes are based under `/billing`.
 
 ## Deploy to Vercel
 Deploy the backend and frontend as separate Vercel projects:
 
 1. For the backend project, set **Root Directory** to `backend` and configure
-   `MONGODB_URI`, `MONGODB_DB`, `SESSION_SECRET`, `ADMIN_EMAIL`, and
-   `ADMIN_PASSWORD` in its Environment Variables. Generate a fresh session secret
+   `MONGODB_URI`, `MONGODB_DB`, `SESSION_SECRET`, `ADMIN_EMAIL`, `ADMIN_PASSWORD`,
+   and `WEBSITE_ORIGINS` in its Environment Variables. Set `WEBSITE_ORIGINS` to
+   the exact public origin of the Auto Spa website (for example,
+   `https://www.glowxautspa.in`). Generate a fresh session secret
    with `node -e "console.log(require('crypto').randomBytes(48).toString('base64url'))"`.
+   In the Auto Spa website deployment, set `VITE_BILLING_API_URL` to the billing
+   backend's public origin (without `/api`). The website's `.env.example` shows
+   the expected format. Public website submissions are limited to creating
+   enquiries and bookings; viewing and managing inbox records requires billing
+   sign-in.
 2. For the frontend project, set **Root Directory** to `frontend` and deploy the
    included `frontend/vercel.json`. It proxies `/api/*` to the backend. Update the
    backend destination if its production domain changes.

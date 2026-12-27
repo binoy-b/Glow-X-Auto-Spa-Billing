@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react';
-import { Download, Printer, IndianRupee, TrendingDown, TrendingUp, Receipt, Banknote, Smartphone, CreditCard } from 'lucide-react';
+import { Download, Printer, IndianRupee, TrendingDown, TrendingUp, Receipt, Banknote, Smartphone, CreditCard, BarChart3, ReceiptText, Wallet, Wrench, CalendarDays } from 'lucide-react';
 import { Bar, BarChart, CartesianGrid, Legend, Line, LineChart, ResponsiveContainer, Tooltip, XAxis, YAxis } from 'recharts';
 import { api } from '../api';
 import { Empty, Stat } from '../components/ui.jsx';
@@ -66,6 +66,7 @@ export default function Reports() {
         ? data.months.map((d) => ({ ...d, label: MONTHS[Number(d.month.slice(5)) - 1] }))
         : []
     : [];
+  const hasChartActivity = chartData.some((row) => row.income || row.expenses || row.profit);
   const cats = data?.expenseCategories || [];
 
   return (
@@ -85,7 +86,7 @@ export default function Reports() {
       </div>
 
       {error && <div className="card card-pad">Error: {error}</div>}
-      {!data && !error && <div className="card card-pad">Loading…</div>}
+      {!data && !error && <div className="card"><Empty icon={BarChart3} text="No report data to display" /></div>}
 
       {data && (
         <div id="report-area">
@@ -108,32 +109,34 @@ export default function Reports() {
               <div className="card-head">
                 <h3>{tab === 'monthly' ? 'Daily' : 'Monthly'} income, expenses & profit</h3>
               </div>
-              <div style={{ height: 300, padding: '12px 12px 8px 0' }}>
-                <ResponsiveContainer>
-                  {tab === 'monthly' ? (
-                    <BarChart data={chartData} margin={{ left: 0, right: 12 }}>
-                      <CartesianGrid vertical={false} stroke="#eef2f7" />
-                      <XAxis dataKey="label" tickLine={false} axisLine={false} fontSize={11} stroke="#94a3b8" />
-                      <YAxis tickLine={false} axisLine={false} fontSize={11} stroke="#94a3b8" width={52} />
-                      <Tooltip formatter={(v) => m(v)} contentStyle={{ borderRadius: 10, border: '1px solid #e5e9f0' }} cursor={{ fill: 'rgba(0,87,217,0.06)' }} />
-                      <Legend />
-                      <Bar dataKey="income" name="Income" fill="#0057d9" radius={[5, 5, 0, 0]} />
-                      <Bar dataKey="expenses" name="Expenses" fill="#ef4444" radius={[5, 5, 0, 0]} />
-                    </BarChart>
-                  ) : (
-                    <LineChart data={chartData} margin={{ left: 0, right: 12 }}>
-                      <CartesianGrid vertical={false} stroke="#eef2f7" />
-                      <XAxis dataKey="label" tickLine={false} axisLine={false} fontSize={11} stroke="#94a3b8" />
-                      <YAxis tickLine={false} axisLine={false} fontSize={11} stroke="#94a3b8" width={52} />
-                      <Tooltip formatter={(v) => m(v)} contentStyle={{ borderRadius: 10, border: '1px solid #e5e9f0' }} cursor={{ fill: 'rgba(0,87,217,0.06)' }} />
-                      <Legend />
-                      <Line type="monotone" dataKey="income" name="Income" stroke="#0057d9" strokeWidth={3} dot={{ r: 3 }} />
-                      <Line type="monotone" dataKey="expenses" name="Expenses" stroke="#ef4444" strokeWidth={3} dot={{ r: 3 }} />
-                      <Line type="monotone" dataKey="profit" name="Profit" stroke="#10b981" strokeWidth={3} dot={{ r: 3 }} />
-                    </LineChart>
-                  )}
-                </ResponsiveContainer>
-              </div>
+              {hasChartActivity ? (
+                <div style={{ height: 300, padding: '12px 12px 8px 0' }}>
+                  <ResponsiveContainer>
+                    {tab === 'monthly' ? (
+                      <BarChart data={chartData} margin={{ left: 0, right: 12 }}>
+                        <CartesianGrid vertical={false} stroke="#eef2f7" />
+                        <XAxis dataKey="label" tickLine={false} axisLine={false} fontSize={11} stroke="#94a3b8" />
+                        <YAxis tickLine={false} axisLine={false} fontSize={11} stroke="#94a3b8" width={52} />
+                        <Tooltip formatter={(v) => m(v)} contentStyle={{ borderRadius: 10, border: '1px solid #e5e9f0' }} cursor={{ fill: 'rgba(0,87,217,0.06)' }} />
+                        <Legend />
+                        <Bar dataKey="income" name="Income" fill="#0057d9" radius={[5, 5, 0, 0]} />
+                        <Bar dataKey="expenses" name="Expenses" fill="#ef4444" radius={[5, 5, 0, 0]} />
+                      </BarChart>
+                    ) : (
+                      <LineChart data={chartData} margin={{ left: 0, right: 12 }}>
+                        <CartesianGrid vertical={false} stroke="#eef2f7" />
+                        <XAxis dataKey="label" tickLine={false} axisLine={false} fontSize={11} stroke="#94a3b8" />
+                        <YAxis tickLine={false} axisLine={false} fontSize={11} stroke="#94a3b8" width={52} />
+                        <Tooltip formatter={(v) => m(v)} contentStyle={{ borderRadius: 10, border: '1px solid #e5e9f0' }} cursor={{ fill: 'rgba(0,87,217,0.06)' }} />
+                        <Legend />
+                        <Line type="monotone" dataKey="income" name="Income" stroke="#0057d9" strokeWidth={3} dot={{ r: 3 }} />
+                        <Line type="monotone" dataKey="expenses" name="Expenses" stroke="#ef4444" strokeWidth={3} dot={{ r: 3 }} />
+                        <Line type="monotone" dataKey="profit" name="Profit" stroke="#10b981" strokeWidth={3} dot={{ r: 3 }} />
+                      </LineChart>
+                    )}
+                  </ResponsiveContainer>
+                </div>
+              ) : <Empty icon={BarChart3} text="No activity in this period" />}
             </div>
           )}
 
@@ -141,7 +144,7 @@ export default function Reports() {
             <div className="card">
               <div className="card-head"><h3>Top services</h3></div>
               <div className="card-pad">
-                {(data.topServices || []).length === 0 ? <Empty text="No sales in this period" /> :
+                {(data.topServices || []).length === 0 ? <Empty icon={Wrench} text="No sales in this period" /> :
                   data.topServices.map((x, _i, arr) => (
                     <div className="bar-row" key={x.name}>
                       <b style={{ fontSize: 13 }}>{x.name} <span style={{ color: 'var(--muted)', fontWeight: 600 }}>×{x.qty}</span></b>
@@ -154,8 +157,8 @@ export default function Reports() {
             <div className="card">
               <div className="card-head"><h3>Expenses by category</h3></div>
               <div className="card-pad">
-                {tab === 'yearly' ? <Empty text="Open a monthly or daily report for category detail" /> :
-                  cats.length === 0 ? <Empty text="No expenses in this period" /> :
+                {tab === 'yearly' ? <Empty icon={BarChart3} text="Open a monthly or daily report for category detail" /> :
+                  cats.length === 0 ? <Empty icon={Wallet} text="No expenses in this period" /> :
                     cats.map((x) => (
                       <div className="bar-row" key={x.category}>
                         <b style={{ fontSize: 13 }}>{x.category} <span style={{ color: 'var(--muted)', fontWeight: 600 }}>({x.count})</span></b>
@@ -172,7 +175,7 @@ export default function Reports() {
               <div className="card">
                 <div className="card-head"><h3>Bills ({data.bills.length})</h3></div>
                 <div className="table-wrap" style={{ marginTop: 10 }}>
-                  {data.bills.length === 0 ? <Empty text="No bills this day" /> : (
+                  {data.bills.length === 0 ? <Empty icon={ReceiptText} text="No bills this day" /> : (
                     <table>
                       <thead><tr><th>Bill</th><th>Customer</th><th>Pay</th><th className="num">Total</th></tr></thead>
                       <tbody>{data.bills.map((b) => (
@@ -185,7 +188,7 @@ export default function Reports() {
               <div className="card">
                 <div className="card-head"><h3>Expenses ({data.expenses.length})</h3></div>
                 <div className="table-wrap" style={{ marginTop: 10 }}>
-                  {data.expenses.length === 0 ? <Empty text="No expenses this day" /> : (
+                  {data.expenses.length === 0 ? <Empty icon={Wallet} text="No expenses this day" /> : (
                     <table>
                       <thead><tr><th>Item</th><th>Category</th><th className="num">Amount</th></tr></thead>
                       <tbody>{data.expenses.map((e) => (
@@ -202,18 +205,19 @@ export default function Reports() {
             <div className="card">
               <div className="card-head"><h3>Day-by-day</h3></div>
               <div className="table-wrap" style={{ marginTop: 10 }}>
-                <table>
-                  <thead><tr><th>Date</th><th className="num">Bills</th><th className="num">Income</th><th className="num">Expenses</th><th className="num">Profit</th></tr></thead>
-                  <tbody>
-                    {data.daily.filter((d) => d.bills || d.income || d.expenses).map((d) => (
-                      <tr key={d.date}>
-                        <td>{fmtDate(d.date)}</td><td className="num">{d.bills}</td><td className="num">{m(d.income)}</td><td className="num">{m(d.expenses)}</td>
-                        <td className={'num ' + (d.profit >= 0 ? 'pos' : 'neg')}><b>{m(d.profit)}</b></td>
-                      </tr>
-                    ))}
-                  </tbody>
-                </table>
-                {data.daily.every((d) => !d.bills && !d.income && !d.expenses) && <Empty text="No activity this month" />}
+                {data.daily.some((d) => d.bills || d.income || d.expenses) ? (
+                  <table>
+                    <thead><tr><th>Date</th><th className="num">Bills</th><th className="num">Income</th><th className="num">Expenses</th><th className="num">Profit</th></tr></thead>
+                    <tbody>
+                      {data.daily.filter((d) => d.bills || d.income || d.expenses).map((d) => (
+                        <tr key={d.date}>
+                          <td>{fmtDate(d.date)}</td><td className="num">{d.bills}</td><td className="num">{m(d.income)}</td><td className="num">{m(d.expenses)}</td>
+                          <td className={'num ' + (d.profit >= 0 ? 'pos' : 'neg')}><b>{m(d.profit)}</b></td>
+                        </tr>
+                      ))}
+                    </tbody>
+                  </table>
+                ) : <Empty icon={CalendarDays} text="No activity this month" />}
               </div>
             </div>
           )}
@@ -222,17 +226,19 @@ export default function Reports() {
             <div className="card">
               <div className="card-head"><h3>Month-by-month</h3></div>
               <div className="table-wrap" style={{ marginTop: 10 }}>
-                <table>
-                  <thead><tr><th>Month</th><th className="num">Bills</th><th className="num">Income</th><th className="num">Expenses</th><th className="num">Profit</th></tr></thead>
-                  <tbody>
-                    {data.months.map((d) => (
-                      <tr key={d.month}>
-                        <td>{fmtMonth(d.month)}</td><td className="num">{d.bills}</td><td className="num">{m(d.income)}</td><td className="num">{m(d.expenses)}</td>
-                        <td className={'num ' + (d.profit >= 0 ? 'pos' : 'neg')}><b>{m(d.profit)}</b></td>
-                      </tr>
-                    ))}
-                  </tbody>
-                </table>
+                {data.months.some((d) => d.bills || d.income || d.expenses) ? (
+                  <table>
+                    <thead><tr><th>Month</th><th className="num">Bills</th><th className="num">Income</th><th className="num">Expenses</th><th className="num">Profit</th></tr></thead>
+                    <tbody>
+                      {data.months.map((d) => (
+                        <tr key={d.month}>
+                          <td>{fmtMonth(d.month)}</td><td className="num">{d.bills}</td><td className="num">{m(d.income)}</td><td className="num">{m(d.expenses)}</td>
+                          <td className={'num ' + (d.profit >= 0 ? 'pos' : 'neg')}><b>{m(d.profit)}</b></td>
+                        </tr>
+                      ))}
+                    </tbody>
+                  </table>
+                ) : <Empty icon={CalendarDays} text="No activity this year" />}
               </div>
             </div>
           )}

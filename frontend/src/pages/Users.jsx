@@ -102,7 +102,7 @@ export default function Users() {
             <FieldError id="new-user-email-error">{fieldErrors.email}</FieldError>
           </div>
           <div>
-            <label className="f" htmlFor="new-user-password">Temporary password (12+ characters)</label>
+            <label className="f" htmlFor="new-user-password">Password (12+ characters)</label>
             <input id="new-user-password" type="password" autoComplete="new-password" minLength={12} maxLength={256} required value={form.password}
               className={fieldErrors.password ? 'input-error' : ''} aria-invalid={!!fieldErrors.password}
               aria-describedby={fieldErrors.password ? 'new-user-password-error' : undefined}

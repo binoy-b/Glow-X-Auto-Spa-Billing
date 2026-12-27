@@ -49,7 +49,7 @@ export default function Login() {
       <form className="card auth-card" onSubmit={submit} noValidate>
         <Logo />
         <h1>Sign in</h1>
-        <p>Sign in to access Glow X billing.</p>
+        <p>Sign in to access Glow X Auto Spa management.</p>
         {error && <div className="auth-error" role="alert">{error}</div>}
         <div>
           <label className="f" htmlFor="login-email">Email</label>

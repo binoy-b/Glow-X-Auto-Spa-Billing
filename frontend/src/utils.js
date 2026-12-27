@@ -12,6 +12,30 @@ export const money = (n, cur = '₹') =>
   cur + Number(n || 0).toLocaleString('en-IN', { minimumFractionDigits: 0, maximumFractionDigits: 2 });
 export const fmtDate = (s) =>
   s ? new Date(s + 'T00:00:00').toLocaleDateString('en-IN', { day: '2-digit', month: 'short', year: 'numeric' }) : '';
+const dateTimeFormatter = new Intl.DateTimeFormat('en-GB', {
+  day: '2-digit',
+  month: 'short',
+  year: 'numeric',
+  hour: '2-digit',
+  minute: '2-digit',
+  hourCycle: 'h12',
+});
+export const fmtDateTime = (value) => {
+  if (!value) return '';
+  const date = value instanceof Date ? value : new Date(value);
+  if (Number.isNaN(date.getTime())) return '';
+  const parts = Object.fromEntries(dateTimeFormatter.formatToParts(date).map(({ type, value: part }) => [type, part]));
+  return `${parts.day} ${parts.month} ${parts.year} ${parts.hour}:${parts.minute} ${parts.dayPeriod.toUpperCase()}`;
+};
+export const fmtDateTimeFromParts = (dateValue, timeValue) => {
+  const match = String(timeValue || '').match(/^(\d{1,2}):(\d{2})\s*(AM|PM)$/i);
+  if (!dateValue || !match) return fmtDate(dateValue);
+  const date = new Date(`${dateValue}T00:00:00`);
+  if (Number.isNaN(date.getTime())) return '';
+  const hour = Number(match[1]) % 12 + (match[3].toUpperCase() === 'PM' ? 12 : 0);
+  date.setHours(hour, Number(match[2]), 0, 0);
+  return fmtDateTime(date);
+};
 export const fmtMonth = (s) =>
   new Date(s + '-01T00:00:00').toLocaleDateString('en-IN', { month: 'long', year: 'numeric' });
 

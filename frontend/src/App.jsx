@@ -1,6 +1,6 @@
 import { useState, useEffect, useCallback } from 'react';
 import { Navigate, NavLink, Route, Routes, useLocation } from 'react-router-dom';
-import { LayoutDashboard, ReceiptText, FilePlus2, Wallet, BarChart3, Sparkles, Settings as Cog, Menu, Wrench, Users as UsersIcon, LogOut } from 'lucide-react';
+import { LayoutDashboard, ReceiptText, FilePlus2, Wallet, BarChart3, Sparkles, Settings as Cog, Menu, Wrench, Users as UsersIcon, LogOut, MessageSquareText, CalendarCheck2, ChevronRight, CircleDollarSign, SlidersHorizontal } from 'lucide-react';
 import Dashboard from './pages/Dashboard.jsx';
 import NewBill from './pages/NewBill.jsx';
 import Bills from './pages/Bills.jsx';
@@ -9,6 +9,8 @@ import Reports from './pages/Reports.jsx';
 import Services from './pages/Services.jsx';
 import SettingsPage from './pages/SettingsPage.jsx';
 import Users from './pages/Users.jsx';
+import Enquiries from './pages/Enquiries.jsx';
+import Bookings from './pages/Bookings.jsx';
 import Login from './pages/Login.jsx';
 import Invoice from './components/Invoice.jsx';
 import { Logo } from './components/Logo.jsx';
@@ -16,13 +18,26 @@ import { useAuth, AuthProvider } from './auth.jsx';
 import { SettingsProvider } from './settings.jsx';
 import { PrintCtx } from './printContext.js';
 
-const staffNav = [
-  { to: '/', label: 'Dashboard', icon: LayoutDashboard, end: true },
-  { to: '/new-bill', label: 'New Bill', icon: FilePlus2 },
-  { to: '/bills', label: 'Bills', icon: ReceiptText },
-  { sep: 'Money' },
-  { to: '/expenses', label: 'Expenses', icon: Wallet },
-  { to: '/reports', label: 'Reports & Analytics', icon: BarChart3 },
+const navSections = [
+  {
+    id: 'finance',
+    label: 'Billing & Finance',
+    icon: CircleDollarSign,
+    items: [
+      { to: '/new-bill', label: 'New Bill', icon: FilePlus2 },
+      { to: '/bills', label: 'Bills', icon: ReceiptText },
+      { to: '/expenses', label: 'Expenses', icon: Wallet },
+    ],
+  },
+  {
+    id: 'customers',
+    label: 'Customers',
+    icon: UsersIcon,
+    items: [
+      { to: '/enquiries', label: 'Enquiries', icon: MessageSquareText },
+      { to: '/bookings', label: 'Bookings', icon: CalendarCheck2 },
+    ],
+  },
 ];
 
 export default function App() {
@@ -33,7 +48,7 @@ function AppRouter() {
   const auth = useAuth();
   const location = useLocation();
 
-  if (auth.loading && !auth.user) return <Login />;
+  if (auth.loading && !auth.user) return null;
   if (auth.loadError) {
     return (
       <div className="auth-page">
@@ -59,11 +74,32 @@ function BillingApp({ user }) {
   const loc = useLocation();
   const { logout } = useAuth();
   const isAdmin = user.role === 'admin';
-  const nav = isAdmin
-    ? [...staffNav, { sep: 'Setup' }, { to: '/services', label: 'Services & Prices', icon: Wrench }, { to: '/settings', label: 'Settings', icon: Cog }, { to: '/users', label: 'Users', icon: UsersIcon }]
-    : staffNav;
+  const sections = [
+    {
+      ...navSections[0],
+      items: isAdmin
+        ? [...navSections[0].items, { to: '/reports', label: 'Reports & Analytics', icon: BarChart3 }]
+        : navSections[0].items,
+    },
+    navSections[1],
+    ...(isAdmin ? [{
+      id: 'setup',
+      label: 'Setup',
+      icon: SlidersHorizontal,
+      items: [
+        { to: '/services', label: 'Services & Prices', icon: Wrench },
+        { to: '/settings', label: 'Settings', icon: Cog },
+        { to: '/users', label: 'Users', icon: UsersIcon },
+      ],
+    }] : []),
+  ];
+  const activeSection = sections.find((section) => section.items.some((item) => item.to === loc.pathname))?.id;
+  const [expandedSection, setExpandedSection] = useState(activeSection);
 
-  useEffect(() => setOpen(false), [loc.pathname]);
+  useEffect(() => {
+    setOpen(false);
+    if (activeSection) setExpandedSection(activeSection);
+  }, [loc.pathname]);
 
   const printBill = useCallback((bill, receipt = false) => setPrinting({ bill, receipt }), []);
 
@@ -93,35 +129,61 @@ function BillingApp({ user }) {
         <aside className={'sidebar' + (open ? ' open' : '')}>
           <div className="brand">
             <Logo />
-            <span className="brand-sub">Billing & Accounts</span>
+            <span className="brand-sub">Auto Spa Management</span>
+            <div className="sidebar-tagline"><Sparkles size={10} style={{ verticalAlign: -2 }} /> Make every vehicle glow.</div>
           </div>
           <nav className="nav">
-            {nav.map((n, i) =>
-              n.sep ? (
-                <div key={i} className="sep">{n.sep}</div>
-              ) : (
-                <NavLink key={n.to} to={n.to} end={n.end} className={({ isActive }) => (isActive ? 'active' : '')}>
-                  <n.icon size={19} /> {n.label}
-                </NavLink>
-              ),
+            {isAdmin && (
+              <NavLink to="/" end className={({ isActive }) => (isActive ? 'active' : '')}>
+                <LayoutDashboard size={19} /> Dashboard
+              </NavLink>
             )}
+            {sections.map((section) => {
+              const SectionIcon = section.icon;
+              const expanded = expandedSection === section.id;
+              return (
+                <div className="nav-section" key={section.id}>
+                  <button
+                    type="button"
+                    className={'nav-group-toggle' + (activeSection === section.id ? ' active' : '')}
+                    aria-expanded={expanded}
+                    aria-controls={`nav-${section.id}`}
+                    onClick={() => setExpandedSection(expanded ? null : section.id)}
+                  >
+                    <SectionIcon size={19} />
+                    <span>{section.label}</span>
+                    <ChevronRight className="nav-chevron" size={16} />
+                  </button>
+                  {expanded && (
+                    <div className="nav-submenu" id={`nav-${section.id}`}>
+                      {section.items.map((item) => (
+                        <NavLink key={item.to} to={item.to} className={({ isActive }) => (isActive ? 'active' : '')}>
+                          <item.icon size={17} /> {item.label}
+                        </NavLink>
+                      ))}
+                    </div>
+                  )}
+                </div>
+              );
+            })}
           </nav>
           <div className="sidebar-foot">
             <div className="user-identity">{user.email}<br /><span>{isAdmin ? 'Admin' : 'Staff'}</span></div>
             <button className="btn sm" onClick={signOut}><LogOut size={14} /> Sign out</button>
             {logoutError && <p className="auth-error">{logoutError}</p>}
-            <div className="sidebar-tagline"><Sparkles size={13} style={{ verticalAlign: -2 }} /> Make every vehicle glow.</div>
           </div>
         </aside>
 
         <main className="main">
           <button className="btn menu-btn mb" onClick={() => setOpen(!open)}><Menu size={18} /> Menu</button>
           <Routes>
-            <Route path="/" element={<Dashboard />} />
+            <Route path="/" element={isAdmin ? <Dashboard /> : <Navigate to="/new-bill" replace />} />
             <Route path="/new-bill" element={<NewBill />} />
             <Route path="/bills" element={<Bills />} />
+            <Route path="/enquiries" element={<Enquiries />} />
+            <Route path="/bookings" element={<Bookings />} />
             <Route path="/expenses" element={<Expenses />} />
-            <Route path="/reports" element={<Reports />} />
+            <Route path="/reports" element={isAdmin ? <Reports /> : <Navigate to="/new-bill" replace />} />
             <Route path="/services" element={isAdmin ? <Services /> : <Navigate to="/" replace />} />
             <Route path="/settings" element={isAdmin ? <SettingsPage /> : <Navigate to="/" replace />} />
             <Route path="/users" element={isAdmin ? <Users /> : <Navigate to="/" replace />} />

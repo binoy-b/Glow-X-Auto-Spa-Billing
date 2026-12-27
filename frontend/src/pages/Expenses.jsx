@@ -130,7 +130,7 @@ export default function Expenses() {
 
         <div className="card">
           <div className="card-head"><h3>By category</h3></div>
-          {byCat.length === 0 ? <Empty text="Nothing to chart yet" /> : (
+          {byCat.length === 0 ? <Empty icon={Wallet} text="Nothing to chart yet" /> : (
             <div className="card-pad">
               <div style={{ height: 200 }}>
                 <ResponsiveContainer>

@@ -1,5 +1,5 @@
 import { useSettings } from '../settings.jsx';
-import { money, fmtDate } from '../utils';
+import { money, fmtDate, fmtDateTime } from '../utils';
 import { LogoInv } from './Logo.jsx';
 
 
@@ -21,7 +21,7 @@ export default function Invoice({ bill, receipt = false }) {
         <div className="meta">
           <b>INVOICE</b>
           <div className="mono">{bill.bill_no}</div>
-          <div>{fmtDate(bill.bill_date)}</div>
+          <div>{fmtDateTime(bill.createdAt) || fmtDate(bill.bill_date)}</div>
           <div className={'paid-stamp' + (bill.status !== 'Paid' ? ' pending' : '')}>{bill.status.toUpperCase()}</div>
         </div>
       </div>

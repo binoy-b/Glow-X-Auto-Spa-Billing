@@ -3,7 +3,8 @@ const path = require('path');
 const fs = require('fs');
 const mongoose = require('mongoose');
 const { connect } = require('./db');
-const { Service, Bill, Expense, Setting, Counter, User } = require('./models');
+const { Service, Bill, Expense, Enquiry, Booking, Setting, Counter, User } = require('./models');
+const leads = require('./controllers/leads');
 const {
   authenticate,
   clearSessionCookie,
@@ -17,6 +18,26 @@ const {
 
 const app = express();
 app.use(express.json({ limit: '1mb' }));
+
+const websiteOrigins = new Set((process.env.WEBSITE_ORIGINS || '')
+  .split(',')
+  .map((origin) => origin.trim())
+  .filter(Boolean));
+if (process.env.NODE_ENV !== 'production') {
+  websiteOrigins.add('http://localhost:5173');
+  websiteOrigins.add('http://127.0.0.1:5173');
+}
+app.use((req, res, next) => {
+  const origin = req.headers.origin;
+  if (origin && websiteOrigins.has(origin)) {
+    res.setHeader('Access-Control-Allow-Origin', origin);
+    res.setHeader('Vary', 'Origin');
+    res.setHeader('Access-Control-Allow-Methods', 'GET, POST, PATCH, OPTIONS');
+    res.setHeader('Access-Control-Allow-Headers', 'Content-Type');
+  }
+  if (req.method === 'OPTIONS') return res.sendStatus(204);
+  return next();
+});
 
 const round2 = (n) => Math.round((Number(n) + Number.EPSILON) * 100) / 100;
 const today = () => {
@@ -53,9 +74,19 @@ app.post('/api/auth/logout', (req, res) => {
   res.json({ ok: true });
 });
 
+/* ---------------- Public website submissions ---------------- */
+app.post('/api/enquiries', wrap(leads.createEnquiry));
+app.post('/api/bookings', wrap(leads.createBooking));
+
 app.get('/api/auth/me', authenticate, (req, res) => res.json({ user: req.user }));
 
 app.use('/api', authenticate);
+
+/* ---------------- Website enquiries and bookings ---------------- */
+app.get('/api/enquiries', wrap(leads.listEnquiries));
+app.patch('/api/enquiries/:id/status', wrap(leads.updateEnquiryStatus));
+app.get('/api/bookings', wrap(leads.listBookings));
+app.patch('/api/bookings/:id/status', wrap(leads.updateBookingStatus));
 
 /* ---------------- Settings ---------------- */
 async function readSettings() {
@@ -175,6 +206,79 @@ app.post('/api/bills', wrap(async (req, res) => {
     bill_date: date,
   });
   res.json(bill);
+}));
+
+app.put('/api/bills/:id', wrap(async (req, res) => {
+  if (!isId(req.params.id)) return res.status(404).json({ error: 'Bill not found' });
+  const b = req.body || {};
+  if (!Array.isArray(b.items) || b.items.length === 0) {
+    return res.status(400).json({ error: 'Add at least one service' });
+  }
+  if (b.items.length > 100) return res.status(400).json({ error: 'A bill cannot contain more than 100 items' });
+  const billDate = new Date(`${b.bill_date}T00:00:00Z`);
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(b.bill_date || '') || Number.isNaN(billDate.getTime()) || billDate.toISOString().slice(0, 10) !== b.bill_date) {
+    return res.status(400).json({ error: 'Enter a valid bill date' });
+  }
+  if (!['Cash', 'UPI', 'Card'].includes(b.payment_method)) {
+    return res.status(400).json({ error: 'Choose a valid payment method' });
+  }
+  if (!['Paid', 'Pending'].includes(b.status)) {
+    return res.status(400).json({ error: 'Choose a valid bill status' });
+  }
+
+  const items = [];
+  for (const item of b.items) {
+    if (!item || typeof item !== 'object') {
+      return res.status(400).json({ error: 'Each bill item must be valid' });
+    }
+    const name = typeof item.name === 'string' ? item.name.trim() : '';
+    const price = Number(item.price);
+    const qty = Number(item.qty);
+    if (!name || name.length > 200 || item.price === '' || item.price === null || !Number.isFinite(price) || price < 0 || !Number.isInteger(qty) || qty < 1) {
+      return res.status(400).json({ error: 'Each item needs a name, a valid price, and a quantity of at least 1' });
+    }
+    items.push({
+      service_id: item.service_id ? String(item.service_id) : null,
+      name,
+      price,
+      qty,
+      amount: round2(price * qty),
+    });
+  }
+
+  const subtotal = round2(items.reduce((sum, item) => sum + item.amount, 0));
+  const discountInput = Number(b.discount ?? 0);
+  const taxPercent = Number(b.tax_percent ?? 0);
+  if (!Number.isFinite(discountInput) || discountInput < 0 || !Number.isFinite(taxPercent) || taxPercent < 0) {
+    return res.status(400).json({ error: 'Discount and tax must be valid non-negative amounts' });
+  }
+  const discount = Math.min(round2(discountInput), subtotal);
+  const taxAmount = round2(((subtotal - discount) * taxPercent) / 100);
+  const total = round2(subtotal - discount + taxAmount);
+  const updated = await Bill.findByIdAndUpdate(
+    req.params.id,
+    {
+      $set: {
+        customer_name: String(b.customer_name || '').trim(),
+        customer_phone: String(b.customer_phone || '').trim(),
+        vehicle_no: String(b.vehicle_no || '').trim().toUpperCase(),
+        vehicle_type: String(b.vehicle_type || '').trim(),
+        items,
+        subtotal,
+        discount,
+        tax_percent: taxPercent,
+        tax_amount: taxAmount,
+        total,
+        payment_method: b.payment_method,
+        status: b.status,
+        notes: String(b.notes || '').trim(),
+        bill_date: b.bill_date,
+      },
+    },
+    { new: true, runValidators: true },
+  );
+  if (!updated) return res.status(404).json({ error: 'Bill not found' });
+  res.json(updated);
 }));
 
 app.patch('/api/bills/:id/status', wrap(async (req, res) => {

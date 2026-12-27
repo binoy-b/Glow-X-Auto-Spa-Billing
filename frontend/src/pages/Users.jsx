@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useState } from 'react';
 import { KeyRound, UserPlus, Users as UsersIcon } from 'lucide-react';
 import { api } from '../api';
-import { Modal, Empty, FieldError, Toast, useToast } from '../components/ui.jsx';
+import { Modal, Empty, FieldError, PasswordInput, Toast, useToast } from '../components/ui.jsx';
 import { useAuth } from '../auth.jsx';
 
 export default function Users() {
@@ -103,7 +103,7 @@ export default function Users() {
           </div>
           <div>
             <label className="f" htmlFor="new-user-password">Password (12+ characters)</label>
-            <input id="new-user-password" type="password" autoComplete="new-password" minLength={12} maxLength={256} required value={form.password}
+            <PasswordInput id="new-user-password" autoComplete="new-password" minLength={12} maxLength={256} required value={form.password}
               className={fieldErrors.password ? 'input-error' : ''} aria-invalid={!!fieldErrors.password}
               aria-describedby={fieldErrors.password ? 'new-user-password-error' : undefined}
               onChange={(event) => { setForm({ ...form, password: event.target.value }); setFieldErrors({ ...fieldErrors, password: '' }); }} />
@@ -162,7 +162,7 @@ export default function Users() {
           footer={<><button className="btn" onClick={() => { setResetTarget(null); setResetPasswordError(''); }}>Cancel</button><button className="btn primary" form="reset-user-password" type="submit" disabled={saving}>Set password</button></>}>
           <form id="reset-user-password" onSubmit={resetPassword} noValidate>
             <label className="f" htmlFor="reset-password">New password (at least 12 characters)</label>
-            <input id="reset-password" type="password" autoComplete="new-password" minLength={12} maxLength={256} required value={newPassword}
+            <PasswordInput id="reset-password" autoComplete="new-password" minLength={12} maxLength={256} required value={newPassword}
               className={resetPasswordError ? 'input-error' : ''} aria-invalid={!!resetPasswordError}
               aria-describedby={resetPasswordError ? 'reset-password-error' : undefined}
               onChange={(event) => { setNewPassword(event.target.value); setResetPasswordError(''); }} />

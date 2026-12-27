@@ -3,7 +3,7 @@ import { Navigate, useNavigate } from 'react-router-dom';
 import { LogIn } from 'lucide-react';
 import { useAuth } from '../auth.jsx';
 import { Logo } from '../components/Logo.jsx';
-import { FieldError } from '../components/ui.jsx';
+import { FieldError, PasswordInput } from '../components/ui.jsx';
 
 export default function Login() {
   const { user, login } = useAuth();
@@ -61,7 +61,7 @@ export default function Login() {
         </div>
         <div>
           <label className="f" htmlFor="login-password">Password</label>
-          <input id="login-password" type="password" autoComplete="current-password" maxLength={256} required value={password}
+          <PasswordInput id="login-password" autoComplete="current-password" maxLength={256} required value={password}
             className={fieldErrors.password ? 'input-error' : ''} aria-invalid={!!fieldErrors.password}
             aria-describedby={fieldErrors.password ? 'login-password-error' : undefined}
             onChange={(event) => updateField('password', event.target.value)} />

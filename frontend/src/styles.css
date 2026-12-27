@@ -148,6 +148,11 @@ input:focus, select:focus, textarea:focus { border-color: var(--brand); box-shad
 .search { position: relative; }
 .search svg { position: absolute; left: 12px; top: 50%; transform: translateY(-50%); color: var(--muted); }
 .search input { padding-left: 38px; }
+.password-field { position: relative; }
+.password-field input { padding-right: 42px; }
+.password-toggle { position: absolute; top: 50%; right: 8px; transform: translateY(-50%); display: grid; place-items: center; padding: 5px; border: 0; background: transparent; color: var(--muted); cursor: pointer; }
+.password-toggle:hover { color: var(--brand); }
+.password-toggle:focus-visible { outline: 2px solid var(--brand); outline-offset: 2px; border-radius: 4px; }
 .filters { display: flex; gap: 10px; flex-wrap: wrap; align-items: center; }
 .filters input, .filters select { width: auto; }
 
@@ -228,6 +233,7 @@ tbody tr:hover { background: #fafbfd; }
 .invoice { background: #fff; color: #111; font-family: var(--font); padding: 28px; border-radius: 10px; }
 .invoice .inv-head { display: flex; justify-content: space-between; gap: 20px; border-bottom: 2px solid #111; padding-bottom: 14px; margin-bottom: 14px; }
 .invoice h2 { font-size: 22px; font-weight: 800; }
+.invoice .invoice-brand-x { color: #dc2626 !important; -webkit-print-color-adjust: exact; print-color-adjust: exact; }
 .invoice .tag { color: #555; font-size: 12px; margin-top: 2px; }
 .invoice .meta { text-align: right; font-size: 12.5px; line-height: 1.6; }
 .invoice .cust { display: flex; justify-content: space-between; font-size: 13px; margin-bottom: 14px; gap: 20px; }
@@ -250,14 +256,16 @@ tbody tr:hover { background: #fafbfd; }
 
 .print-root { display: none; }
 @media print {
+  @page invoice { margin: 0; }
+  body.printing-invoice { page: invoice; }
   body { background: #fff; }
   .overlay, .toast { display: none !important; }
   /* Printing an invoice: show only the invoice */
   body.printing-invoice .app { display: none !important; }
-  body.printing-invoice .print-root { display: block !important; }
+  body.printing-invoice .print-root { display: block !important; padding: 12mm; }
   .print-root .invoice { box-shadow: none; border-radius: 0; padding: 0; }
   .print-root.receipt-mode .invoice { width: 72mm; }
-  .print-root.receipt-mode { margin: 0; }
+  .print-root.receipt-mode { margin: 0; padding: 0; }
   /* Printing a page (e.g. reports): hide navigation and controls */
   .sidebar, .menu-btn, .page-head .row, .btn { display: none !important; }
   .main { padding: 0; }

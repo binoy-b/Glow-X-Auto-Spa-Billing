@@ -12,7 +12,11 @@ export default function Invoice({ bill, receipt = false }) {
       <div className="inv-head">
         <div>
           {/* <LogoInv /> */}
-          <h2>{s.business_name}</h2>
+          <h2>
+            {s.business_name === 'Glow X Auto Spa'
+              ? <>Glow <span className="invoice-brand-x">X</span> Auto Spa</>
+              : s.business_name}
+          </h2>
           <div className="tag">{s.tagline}</div>
           <div className="tag">{s.address}</div>
           {(s.phone || s.email) && <div className="tag">{[s.phone, s.email].filter(Boolean).join(' • ')}</div>}

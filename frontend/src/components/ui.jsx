@@ -1,5 +1,24 @@
-import { useEffect } from 'react';
-import { X } from 'lucide-react';
+import { useEffect, useState } from 'react';
+import { Eye, EyeOff, X } from 'lucide-react';
+
+export function PasswordInput({ id, ...props }) {
+  const [visible, setVisible] = useState(false);
+  return (
+    <div className="password-field">
+      <input id={id} {...props} type={visible ? 'text' : 'password'} />
+      <button
+        type="button"
+        className="password-toggle"
+        aria-label={visible ? 'Hide password' : 'Show password'}
+        aria-controls={id}
+        aria-pressed={visible}
+        onClick={() => setVisible((value) => !value)}
+      >
+        {visible ? <EyeOff size={17} /> : <Eye size={17} />}
+      </button>
+    </div>
+  );
+}
 
 export function Modal({ title, onClose, children, footer, wide }) {
   useEffect(() => {
@@ -81,7 +100,7 @@ export function StatusBadge({ status }) {
   return <span className={'badge ' + cls}>{status}</span>;
 }
 
-import { useState, useCallback } from 'react';
+import { useCallback } from 'react';
 export function useToast() {
   const [toast, setToast] = useState(null);
   const show = useCallback((msg, err = false) => {

@@ -1,6 +1,6 @@
 require('dotenv').config();
 const mongoose = require('mongoose');
-const { Service, Setting, User, Bill, Expense, Enquiry, Booking } = require('./models');
+const { Service, Product, AccessorySale, Setting, User, Bill, Expense, Enquiry, Booking } = require('./models');
 const { hashPassword, sessionSecret } = require('./security');
 
 const DEFAULT_SETTINGS = {
@@ -47,6 +47,8 @@ async function connect() {
   // Make sure indexes exist, then seed defaults (only if missing)
   await Promise.all([
     Service.init(),
+    Product.init(),
+    AccessorySale.init(),
     Setting.init(),
     Bill.init(),
     Expense.init(),

@@ -1,6 +1,6 @@
 import { useState, useEffect, useCallback } from 'react';
 import { Navigate, NavLink, Route, Routes, useLocation } from 'react-router-dom';
-import { LayoutDashboard, ReceiptText, FilePlus2, Wallet, BarChart3, Sparkles, Settings as Cog, Menu, Wrench, Users as UsersIcon, LogOut, MessageSquareText, CalendarCheck2, ChevronRight, CircleDollarSign, SlidersHorizontal } from 'lucide-react';
+import { LayoutDashboard, ReceiptText, FilePlus2, Wallet, BarChart3, Sparkles, Settings as Cog, Menu, Wrench, Users as UsersIcon, LogOut, MessageSquareText, CalendarCheck2, ChevronRight, CircleDollarSign, SlidersHorizontal, Package, ShoppingCart, Tags } from 'lucide-react';
 import Dashboard from './pages/Dashboard.jsx';
 import NewBill from './pages/NewBill.jsx';
 import Bills from './pages/Bills.jsx';
@@ -11,12 +11,16 @@ import SettingsPage from './pages/SettingsPage.jsx';
 import Users from './pages/Users.jsx';
 import Enquiries from './pages/Enquiries.jsx';
 import Bookings from './pages/Bookings.jsx';
+import Accessories from './pages/Accessories.jsx';
+import AccessoryBilling from './pages/AccessoryBilling.jsx';
+import AccessoryBills from './pages/AccessoryBills.jsx';
 import Login from './pages/Login.jsx';
 import Invoice from './components/Invoice.jsx';
 import { Logo } from './components/Logo.jsx';
 import { useAuth, AuthProvider } from './auth.jsx';
 import { SettingsProvider } from './settings.jsx';
 import { PrintCtx } from './printContext.js';
+import { BrandLoader, RequestLoader } from './components/BrandLoader.jsx';
 
 const navSections = [
   {
@@ -27,6 +31,16 @@ const navSections = [
       { to: '/new-bill', label: 'New Bill', icon: FilePlus2 },
       { to: '/bills', label: 'Bills', icon: ReceiptText },
       { to: '/expenses', label: 'Expenses', icon: Wallet },
+    ],
+  },
+  {
+    id: 'accessories',
+    label: 'Accessories',
+    icon: Tags,
+    items: [
+      { to: '/accessory-billing', label: 'Accessory Billing', icon: ShoppingCart },
+      { to: '/accessory-bills', label: 'Accessory Bills', icon: ReceiptText },
+      { to: '/accessories', label: 'Inventory', icon: Package, adminOnly: true },
     ],
   },
   {
@@ -41,14 +55,14 @@ const navSections = [
 ];
 
 export default function App() {
-  return <AuthProvider><AppRouter /></AuthProvider>;
+  return <AuthProvider><RequestLoader><AppRouter /></RequestLoader></AuthProvider>;
 }
 
 function AppRouter() {
   const auth = useAuth();
   const location = useLocation();
 
-  if (auth.loading && !auth.user) return null;
+  if (auth.loading && !auth.user) return <BrandLoader />;
   if (auth.loadError) {
     return (
       <div className="auth-page">
@@ -81,7 +95,11 @@ function BillingApp({ user }) {
         ? [...navSections[0].items, { to: '/reports', label: 'Reports & Analytics', icon: BarChart3 }]
         : navSections[0].items,
     },
-    navSections[1],
+    {
+      ...navSections[1],
+      items: navSections[1].items.filter((item) => !item.adminOnly || isAdmin),
+    },
+    navSections[2],
     ...(isAdmin ? [{
       id: 'setup',
       label: 'Setup',
@@ -183,6 +201,9 @@ function BillingApp({ user }) {
             <Route path="/enquiries" element={<Enquiries />} />
             <Route path="/bookings" element={<Bookings />} />
             <Route path="/expenses" element={<Expenses />} />
+            <Route path="/accessory-billing" element={<AccessoryBilling />} />
+            <Route path="/accessory-bills" element={<AccessoryBills />} />
+            <Route path="/accessories" element={isAdmin ? <Accessories /> : <Navigate to="/accessory-billing" replace />} />
             <Route path="/reports" element={isAdmin ? <Reports /> : <Navigate to="/new-bill" replace />} />
             <Route path="/services" element={isAdmin ? <Services /> : <Navigate to="/" replace />} />
             <Route path="/settings" element={isAdmin ? <SettingsPage /> : <Navigate to="/" replace />} />

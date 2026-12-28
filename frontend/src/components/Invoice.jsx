@@ -7,6 +7,7 @@ export default function Invoice({ bill, receipt = false }) {
   const { settings: s } = useSettings();
   const cur = s.currency || '₹';
   const m = (n) => money(n, cur);
+  const isAccessoryBill = bill.bill_type === 'accessory';
   return (
     <div className={'invoice' + (receipt ? ' receipt' : '')}>
       <div className="inv-head">
@@ -23,7 +24,7 @@ export default function Invoice({ bill, receipt = false }) {
           {s.gstin && <div className="tag">GSTIN: {s.gstin}</div>}
         </div>
         <div className="meta">
-          <b>INVOICE</b>
+          <b>{isAccessoryBill ? 'ACCESSORY INVOICE' : 'INVOICE'}</b>
           <div className="mono">{bill.bill_no}</div>
           <div>{fmtDateTime(bill.createdAt) || fmtDate(bill.bill_date)}</div>
           <div className={'paid-stamp' + (bill.status !== 'Paid' ? ' pending' : '')}>{bill.status.toUpperCase()}</div>
@@ -36,20 +37,20 @@ export default function Invoice({ bill, receipt = false }) {
           <b>{bill.customer_name || 'Walk-in Customer'}</b>
           {bill.customer_phone && <div>{bill.customer_phone}</div>}
         </div>
-        <div style={{ textAlign: receipt ? 'left' : 'right' }}>
+        {!isAccessoryBill && <div style={{ textAlign: receipt ? 'left' : 'right' }}>
           <div style={{ color: '#777', fontSize: 11 }}>VEHICLE</div>
           <b>{bill.vehicle_no || '—'}</b>
           {bill.vehicle_type && <div>{bill.vehicle_type}</div>}
-        </div>
+        </div>}
       </div>
 
       <table>
         <thead>
-          <tr><th>Service</th><th className="num">Rate</th><th className="num">Qty</th><th className="num">Amount</th></tr>
+          <tr><th>{isAccessoryBill ? 'Product' : 'Service'}</th><th className="num">Rate</th><th className="num">Qty</th><th className="num">Amount</th></tr>
         </thead>
         <tbody>
           {bill.items.map((i) => (
-            <tr key={i.id ?? i.name}>
+            <tr key={i.id ?? `${i.product_id || ''}-${i.name}`}>
               <td>{i.name}</td>
               <td className="num">{m(i.price)}</td>
               <td className="num">{i.qty}</td>

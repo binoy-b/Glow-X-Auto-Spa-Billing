@@ -2,25 +2,30 @@
 import { APP_BASE_PATH } from './basePath.js';
 
 async function req(method, url, body) {
-  const res = await fetch(`${APP_BASE_PATH}/api${url}`, {
-    method,
-    credentials: 'same-origin',
-    headers: body ? { 'Content-Type': 'application/json' } : undefined,
-    body: body ? JSON.stringify(body) : undefined,
-  });
+  window.dispatchEvent(new Event('app:request-start'));
+  try {
+    const res = await fetch(`${APP_BASE_PATH}/api${url}`, {
+      method,
+      credentials: 'same-origin',
+      headers: body ? { 'Content-Type': 'application/json' } : undefined,
+      body: body ? JSON.stringify(body) : undefined,
+    });
 
-  const data = await res.json().catch(() => ({}));
+    const data = await res.json().catch(() => ({}));
 
-  if (!res.ok) {
-    if (res.status === 401 && !url.startsWith('/auth/')) {
-      window.dispatchEvent(new Event('auth:expired'));
+    if (!res.ok) {
+      if (res.status === 401 && !url.startsWith('/auth/')) {
+        window.dispatchEvent(new Event('auth:expired'));
+      }
+      const error = new Error(data.error || data.message || `Request failed (${res.status})`);
+      error.status = res.status;
+      throw error;
     }
-    const error = new Error(data.error || data.message || `Request failed (${res.status})`);
-    error.status = res.status;
-    throw error;
-  }
 
-  return data;
+    return data;
+  } finally {
+    window.dispatchEvent(new Event('app:request-finish'));
+  }
 }
 
 const qs = (o = {}) => {
@@ -52,6 +57,14 @@ export const api = {
   addService: (b) => req('POST', '/services', b),
   updateService: (id, b) => req('PUT', `/services/${id}`, b),
   deleteService: (id) => req('DELETE', `/services/${id}`),
+
+  accessories: (all) => req('GET', '/accessories' + (all ? '?all=1' : '')),
+  addAccessory: (b) => req('POST', '/accessories', b),
+  updateAccessory: (id, b) => req('PUT', `/accessories/${id}`, b),
+  accessorySales: (filters) => req('GET', '/accessory-sales' + qs(filters)),
+  accessorySale: (id) => req('GET', `/accessory-sales/${id}`),
+  addAccessorySale: (b) => req('POST', '/accessory-sales', b),
+  updateAccessorySale: (id, b) => req('PUT', `/accessory-sales/${id}`, b),
 
   bills: (f) => req('GET', '/bills' + qs(f)),
   bill: (id) => req('GET', `/bills/${id}`),

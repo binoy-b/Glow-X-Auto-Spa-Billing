@@ -13,21 +13,23 @@ export default function Services() {
   const [toast, showToast] = useToast();
   const [rows, setRows] = useState([]);
   const [edit, setEdit] = useState(null);
-  const [fieldError, setFieldError] = useState('');
+  const [fieldErrors, setFieldErrors] = useState({});
   const [confirmService, setConfirmService] = useState(null);
 
   const load = useCallback(() => api.services(true).then(setRows), []);
   useEffect(() => { load(); }, [load]);
 
   async function save() {
+    const errors = {};
+    if (!edit.name.trim()) errors.name = 'Service name is required';
+    if (edit.price === '' || edit.price === null || edit.price === undefined) errors.price = 'Price is required';
+    else if (!Number.isFinite(Number(edit.price)) || Number(edit.price) < 0) errors.price = 'Enter a valid price';
+    setFieldErrors(errors);
+    if (Object.keys(errors).length) return;
     try {
-      if (!edit.name.trim()) {
-        setFieldError('Service name is required');
-        return;
-      }
-      const body = { ...edit, price: Number(edit.price) || 0 };
+      const body = { ...edit, price: Number(edit.price) };
       if (edit.id) await api.updateService(edit.id, body); else await api.addService(body);
-      setEdit(null); setFieldError(''); load(); showToast('Service saved');
+      setEdit(null); setFieldErrors({}); load(); showToast('Service saved');
     } catch (e) { showToast(e.message, true); }
   }
   async function toggle(s) {
@@ -48,7 +50,7 @@ export default function Services() {
     <>
       <div className="page-head">
         <div><h1>Services & Prices</h1><p>Manage what you offer. Changes apply to new bills only.</p></div>
-        <button className="btn primary" onClick={() => { setFieldError(''); setEdit({ name: '', category: 'Wash', price: '', active: 1 }); }}><Plus size={16} /> Add service</button>
+        <button className="btn primary" onClick={() => { setFieldErrors({}); setEdit({ name: '', category: 'Wash', price: '', active: 1 }); }}><Plus size={16} /> Add service</button>
       </div>
 
       <div className="card">
@@ -78,16 +80,20 @@ export default function Services() {
       </div>
 
       {edit && (
-        <Modal title={edit.id ? 'Edit service' : 'Add service'} onClose={() => { setEdit(null); setFieldError(''); }}
-          footer={<><button className="btn" onClick={() => { setEdit(null); setFieldError(''); }}>Cancel</button><button className="btn primary" onClick={save}>Save</button></>}>
+        <Modal title={edit.id ? 'Edit service' : 'Add service'} onClose={() => { setEdit(null); setFieldErrors({}); }}
+          footer={<><button className="btn" onClick={() => { setEdit(null); setFieldErrors({}); }}>Cancel</button><button className="btn primary" onClick={save}>Save</button></>}>
           <div className="form-grid">
-            <div className="full"><label className="f" htmlFor="service-name">Service name</label><input id="service-name" autoFocus value={edit.name}
-              className={fieldError ? 'input-error' : ''} aria-invalid={!!fieldError}
-              aria-describedby={fieldError ? 'service-name-error' : undefined}
-              onChange={(event) => { setEdit({ ...edit, name: event.target.value }); setFieldError(''); }} />
-              <FieldError id="service-name-error">{fieldError}</FieldError></div>
+            <div className="full"><label className="f" htmlFor="service-name">Service name</label><input id="service-name" autoFocus required value={edit.name}
+              className={fieldErrors.name ? 'input-error' : ''} aria-invalid={!!fieldErrors.name}
+              aria-describedby={fieldErrors.name ? 'service-name-error' : undefined}
+              onChange={(event) => { setEdit({ ...edit, name: event.target.value }); setFieldErrors({ ...fieldErrors, name: '' }); }} />
+              <FieldError id="service-name-error">{fieldErrors.name}</FieldError></div>
             <div><label className="f">Category</label><select value={edit.category} onChange={set('category')}>{CATS.map((c) => <option key={c}>{c}</option>)}</select></div>
-            <div><label className="f">Price ({settings.currency || '₹'})</label><input type="number" min="0" value={edit.price} onChange={set('price')} /></div>
+            <div><label className="f" htmlFor="service-price">Price ({settings.currency || '₹'})</label><input id="service-price" type="number" min="0" step="0.01" required value={edit.price}
+              className={fieldErrors.price ? 'input-error' : ''} aria-invalid={!!fieldErrors.price}
+              aria-describedby={fieldErrors.price ? 'service-price-error' : undefined}
+              onChange={(event) => { setEdit({ ...edit, price: event.target.value }); setFieldErrors({ ...fieldErrors, price: '' }); }} />
+              <FieldError id="service-price-error">{fieldErrors.price}</FieldError></div>
           </div>
         </Modal>
       )}

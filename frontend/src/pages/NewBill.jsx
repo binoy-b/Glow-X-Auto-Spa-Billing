@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useState } from 'react';
 import { Minus, Plus, Printer, Save, Search, Trash2, ShoppingBag, CheckCircle2, Receipt } from 'lucide-react';
 import { api } from '../api';
-import { Modal, Toast, useToast, Empty } from '../components/ui.jsx';
+import { FieldError, Modal, Toast, useToast, Empty } from '../components/ui.jsx';
 import Invoice from '../components/Invoice.jsx';
 import { usePrint } from '../printContext.js';
 import { useSettings } from '../settings.jsx';
@@ -27,6 +27,7 @@ export default function NewBill() {
   const [taxPercent, setTaxPercent] = useState(0);
   const [saving, setSaving] = useState(false);
   const [saved, setSaved] = useState(null);
+  const [fieldErrors, setFieldErrors] = useState({});
 
   useEffect(() => { api.services().then(setServices); }, []);
   useEffect(() => { setTaxPercent(Number(settings.tax_percent) || 0); }, [settings.tax_percent]);
@@ -34,7 +35,10 @@ export default function NewBill() {
   const cats = useMemo(() => ['All', ...new Set(services.map((s) => s.category))], [services]);
   const visible = services.filter((s) => (cat === 'All' || s.category === cat) && s.name.toLowerCase().includes(q.toLowerCase()));
 
-  const set = (k) => (e) => setForm({ ...form, [k]: e.target.value });
+  const set = (k) => (e) => {
+    setForm((current) => ({ ...current, [k]: e.target.value }));
+    setFieldErrors((current) => ({ ...current, [k]: '' }));
+  };
 
   const add = (s) =>
     setCart((c) => {
@@ -51,6 +55,12 @@ export default function NewBill() {
   const total = Math.round((subtotal - discount + taxAmount) * 100) / 100;
 
   async function save(thenPrint) {
+    const errors = {};
+    if (!form.customer_name.trim()) errors.customer_name = 'Customer name is required';
+    if (!form.vehicle_no.trim()) errors.vehicle_no = 'Vehicle number is required';
+    if (!form.bill_date) errors.bill_date = 'Bill date is required';
+    setFieldErrors(errors);
+    if (Object.keys(errors).length) return;
     if (cart.length === 0) return showToast('Add at least one service', true);
     if (cart.some((i) => !i.name.trim())) return showToast('Every item needs a name', true);
     setSaving(true);
@@ -59,6 +69,7 @@ export default function NewBill() {
       setSaved(bill);
       setCart([]);
       setForm(blank());
+      setFieldErrors({});
       showToast(`Bill ${bill.bill_no} saved`);
       if (thenPrint) printBill(bill, false);
     } catch (e) {
@@ -104,13 +115,23 @@ export default function NewBill() {
           <div className="card card-pad mb">
             <h3 style={{ marginBottom: 14 }}>Customer & vehicle</h3>
             <div className="form-grid">
-              <div><label className="f">Customer name</label><input value={form.customer_name} onChange={set('customer_name')} placeholder="Walk-in" /></div>
+              <div><label className="f" htmlFor="bill-customer-name">Customer name</label><input id="bill-customer-name" required value={form.customer_name}
+                className={fieldErrors.customer_name ? 'input-error' : ''} aria-invalid={!!fieldErrors.customer_name}
+                aria-describedby={fieldErrors.customer_name ? 'bill-customer-name-error' : undefined} onChange={set('customer_name')} />
+                <FieldError id="bill-customer-name-error">{fieldErrors.customer_name}</FieldError></div>
               <div><label className="f">Phone</label><input value={form.customer_phone} onChange={set('customer_phone')} inputMode="tel" /></div>
-              <div><label className="f">Vehicle no.</label><input value={form.vehicle_no} onChange={set('vehicle_no')} placeholder="KL 01 AB 1234" style={{ textTransform: 'uppercase' }} /></div>
+              <div><label className="f" htmlFor="bill-vehicle-no">Vehicle no.</label><input id="bill-vehicle-no" required value={form.vehicle_no}
+                className={fieldErrors.vehicle_no ? 'input-error' : ''} aria-invalid={!!fieldErrors.vehicle_no}
+                aria-describedby={fieldErrors.vehicle_no ? 'bill-vehicle-no-error' : undefined}
+                onChange={set('vehicle_no')} placeholder="KL 01 AB 1234" style={{ textTransform: 'uppercase' }} />
+                <FieldError id="bill-vehicle-no-error">{fieldErrors.vehicle_no}</FieldError></div>
               <div><label className="f">Vehicle type</label>
                 <select value={form.vehicle_type} onChange={set('vehicle_type')}>{VEHICLE_TYPES.map((v) => <option key={v}>{v}</option>)}</select>
               </div>
-              <div className="full"><label className="f">Bill date</label><input type="date" value={form.bill_date} onChange={set('bill_date')} /></div>
+              <div className="full"><label className="f" htmlFor="bill-date">Bill date</label><input id="bill-date" type="date" required value={form.bill_date}
+                className={fieldErrors.bill_date ? 'input-error' : ''} aria-invalid={!!fieldErrors.bill_date}
+                aria-describedby={fieldErrors.bill_date ? 'bill-date-error' : undefined} onChange={set('bill_date')} />
+                <FieldError id="bill-date-error">{fieldErrors.bill_date}</FieldError></div>
             </div>
           </div>
 
@@ -163,8 +184,8 @@ export default function NewBill() {
             </div>
 
             <div className="row" style={{ marginTop: 18 }}>
-              <button className="btn" style={{ flex: 1 }} disabled={saving} onClick={() => save(false)}><Save size={16} /> Save</button>
-              <button className="btn primary" style={{ flex: 1.4 }} disabled={saving} onClick={() => save(true)}><Printer size={16} /> Save & Print</button>
+              <button className="btn" style={{ flex: 1 }} disabled={saving || !cart.length} onClick={() => save(false)}><Save size={16} /> Save</button>
+              <button className="btn primary" style={{ flex: 1.4 }} disabled={saving || !cart.length} onClick={() => save(true)}><Printer size={16} /> Save & Print</button>
             </div>
           </div>
         </div>

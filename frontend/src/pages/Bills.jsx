@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useState } from 'react';
 import { Download, Eye, Pencil, Printer, Receipt, Search, Trash2, CheckCircle2, FileX, Plus, X } from 'lucide-react';
 import { api } from '../api';
-import { ConfirmDialog, Empty, Modal, StatusBadge, Toast, useToast } from '../components/ui.jsx';
+import { ConfirmDialog, Empty, FieldError, Modal, StatusBadge, Toast, useToast } from '../components/ui.jsx';
 import Invoice from '../components/Invoice.jsx';
 import { usePrint } from '../printContext.js';
 import { useSettings } from '../settings.jsx';
@@ -28,6 +28,7 @@ export default function Bills() {
   const [selectedServiceId, setSelectedServiceId] = useState('');
   const [savingEdit, setSavingEdit] = useState(false);
   const [confirmDelete, setConfirmDelete] = useState(null);
+  const [billErrors, setBillErrors] = useState({});
 
   const load = useCallback(() => api.bills(f).then(setRows).catch((e) => showToast(e.message, true)), [f, showToast]);
   useEffect(() => { load(); }, [load]);
@@ -51,6 +52,7 @@ export default function Bills() {
     try {
       const bill = await api.bill(id);
       setEditing({ ...bill, items: bill.items.map((item, index) => ({ ...item, key: item.id || `item-${index}` })) });
+      setBillErrors({});
       setShowServicePicker(false);
       setSelectedServiceId('');
     } catch (error) {
@@ -59,6 +61,7 @@ export default function Bills() {
   }
   function updateEditing(field, value) {
     setEditing((current) => current && { ...current, [field]: value });
+    setBillErrors((current) => ({ ...current, [field]: '' }));
   }
   function updateEditingItem(index, updates) {
     setEditing((current) => current && ({
@@ -105,7 +108,12 @@ export default function Bills() {
     }));
   }
   async function saveEdit() {
-    if (!editing.bill_date) return showToast('Bill date is required', true);
+    const errors = {};
+    if (!editing.customer_name.trim()) errors.customer_name = 'Customer name is required';
+    if (!editing.vehicle_no.trim()) errors.vehicle_no = 'Vehicle number is required';
+    if (!editing.bill_date) errors.bill_date = 'Bill date is required';
+    setBillErrors(errors);
+    if (Object.keys(errors).length) return;
     if (!editing.items.length) return showToast('Add at least one service', true);
     if (editing.items.some((item) => !item.name.trim() || item.price === '' || !Number.isFinite(Number(item.price)) || Number(item.price) < 0 || !Number.isInteger(Number(item.qty)) || Number(item.qty) < 1)) {
       return showToast('Each item needs a name, valid price, and quantity of at least 1', true);
@@ -120,6 +128,7 @@ export default function Bills() {
         items: editing.items.map(({ service_id, name, price, qty }) => ({ service_id, name: name.trim(), price: Number(price), qty: Number(qty) })),
       });
       setEditing(null);
+      setBillErrors({});
       setRows((current) => current.map((row) => row.id === updated.id ? updated : row));
       load();
       showToast(`Bill ${updated.bill_no} updated`);
@@ -208,21 +217,38 @@ export default function Bills() {
         </Modal>
       )}
       {editing && (
-        <Modal wide title={`Edit bill ${editing.bill_no}`} onClose={() => !savingEdit && setEditing(null)}
+        <Modal wide title={`Edit bill ${editing.bill_no}`} onClose={() => {
+          if (!savingEdit) {
+            setEditing(null);
+            setBillErrors({});
+          }
+        }}
           footer={<>
             <button className="btn" disabled={savingEdit} onClick={() => setEditing(null)}>Cancel</button>
             <button className="btn primary" disabled={savingEdit} onClick={saveEdit}>{savingEdit ? 'Saving…' : 'Save changes'}</button>
           </>}>
           <div className="form-grid">
-            <div><label className="f" htmlFor="edit-customer-name">Customer name</label><input id="edit-customer-name" value={editing.customer_name} onChange={(event) => updateEditing('customer_name', event.target.value)} /></div>
+            <div><label className="f" htmlFor="edit-customer-name">Customer name</label><input id="edit-customer-name" required value={editing.customer_name}
+              className={billErrors.customer_name ? 'input-error' : ''} aria-invalid={!!billErrors.customer_name}
+              aria-describedby={billErrors.customer_name ? 'edit-customer-name-error' : undefined}
+              onChange={(event) => updateEditing('customer_name', event.target.value)} />
+              <FieldError id="edit-customer-name-error">{billErrors.customer_name}</FieldError></div>
             <div><label className="f" htmlFor="edit-customer-phone">Phone</label><input id="edit-customer-phone" value={editing.customer_phone} onChange={(event) => updateEditing('customer_phone', event.target.value)} /></div>
-            <div><label className="f" htmlFor="edit-vehicle-no">Vehicle no.</label><input id="edit-vehicle-no" value={editing.vehicle_no} onChange={(event) => updateEditing('vehicle_no', event.target.value)} /></div>
+            <div><label className="f" htmlFor="edit-vehicle-no">Vehicle no.</label><input id="edit-vehicle-no" required value={editing.vehicle_no}
+              className={billErrors.vehicle_no ? 'input-error' : ''} aria-invalid={!!billErrors.vehicle_no}
+              aria-describedby={billErrors.vehicle_no ? 'edit-vehicle-no-error' : undefined}
+              onChange={(event) => updateEditing('vehicle_no', event.target.value)} />
+              <FieldError id="edit-vehicle-no-error">{billErrors.vehicle_no}</FieldError></div>
             <div><label className="f" htmlFor="edit-vehicle-type">Vehicle type</label>
               <select id="edit-vehicle-type" value={editing.vehicle_type} onChange={(event) => updateEditing('vehicle_type', event.target.value)}>
                 {[...new Set([editing.vehicle_type, ...VEHICLE_TYPES].filter(Boolean))].map((type) => <option key={type}>{type}</option>)}
               </select>
             </div>
-            <div className="full"><label className="f" htmlFor="edit-bill-date">Bill date</label><input id="edit-bill-date" type="date" value={editing.bill_date} onChange={(event) => updateEditing('bill_date', event.target.value)} /></div>
+            <div className="full"><label className="f" htmlFor="edit-bill-date">Bill date</label><input id="edit-bill-date" type="date" required value={editing.bill_date}
+              className={billErrors.bill_date ? 'input-error' : ''} aria-invalid={!!billErrors.bill_date}
+              aria-describedby={billErrors.bill_date ? 'edit-bill-date-error' : undefined}
+              onChange={(event) => updateEditing('bill_date', event.target.value)} />
+              <FieldError id="edit-bill-date-error">{billErrors.bill_date}</FieldError></div>
 
             <div className="full card card-pad">
               <div className="row" style={{ justifyContent: 'space-between', marginBottom: 8 }}>

@@ -24,6 +24,59 @@ const Service = mongoose.model(
   ),
 );
 
+const Product = mongoose.model(
+  'Product',
+  new Schema(
+    {
+      name: { type: String, required: true, trim: true, maxlength: 160 },
+      sku: { type: String, trim: true, uppercase: true, maxlength: 40 },
+      category: { type: String, default: 'Accessories', trim: true, maxlength: 80 },
+      description: { type: String, default: '', trim: true, maxlength: 1000 },
+      price: { type: Number, required: true, min: 0 },
+      cost: { type: Number, default: 0, min: 0 },
+      stock: { type: Number, required: true, min: 0, validate: Number.isInteger },
+      active: { type: Boolean, default: true },
+    },
+    { toJSON, timestamps: true },
+  ),
+);
+Product.schema.index({ sku: 1 }, { unique: true, sparse: true });
+
+const accessorySaleItemSchema = new Schema(
+  {
+    product_id: { type: String, required: true },
+    sku: { type: String, default: '' },
+    name: { type: String, required: true },
+    price: { type: Number, required: true },
+    qty: { type: Number, required: true, min: 1 },
+    amount: { type: Number, required: true },
+  },
+  { toJSON },
+);
+
+const AccessorySale = mongoose.model(
+  'AccessorySale',
+  new Schema(
+    {
+      bill_no: { type: String, required: true, unique: true },
+      bill_type: { type: String, default: 'accessory' },
+      customer_name: { type: String, default: '' },
+      customer_phone: { type: String, default: '' },
+      items: [accessorySaleItemSchema],
+      subtotal: { type: Number, default: 0 },
+      discount: { type: Number, default: 0 },
+      tax_percent: { type: Number, default: 0 },
+      tax_amount: { type: Number, default: 0 },
+      total: { type: Number, default: 0 },
+      payment_method: { type: String, enum: ['Cash', 'UPI', 'Card'], default: 'Cash' },
+      status: { type: String, enum: ['Paid', 'Pending'], default: 'Paid' },
+      notes: { type: String, default: '' },
+      bill_date: { type: String, required: true, index: true },
+    },
+    { toJSON, timestamps: true },
+  ),
+);
+
 const itemSchema = new Schema(
   {
     service_id: { type: String, default: null },
@@ -138,4 +191,4 @@ const User = mongoose.model(
   ),
 );
 
-module.exports = { Service, Bill, Expense, Enquiry, Booking, Setting, Counter, User };
+module.exports = { Service, Product, AccessorySale, Bill, Expense, Enquiry, Booking, Setting, Counter, User };

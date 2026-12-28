@@ -3,7 +3,7 @@ const path = require('path');
 const fs = require('fs');
 const mongoose = require('mongoose');
 const { connect } = require('./db');
-const { Service, Bill, Expense, Enquiry, Booking, Setting, Counter, User } = require('./models');
+const { Service, Product, AccessorySale, Bill, Expense, Enquiry, Booking, Setting, Counter, User } = require('./models');
 const leads = require('./controllers/leads');
 const {
   authenticate,
@@ -46,6 +46,11 @@ const today = () => {
 };
 const escapeRegex = (s) => String(s).replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
 const isId = (id) => mongoose.isValidObjectId(id);
+const isValidDate = (value) => {
+  if (typeof value !== 'string' || !/^\d{4}-\d{2}-\d{2}$/.test(value)) return false;
+  const date = new Date(`${value}T00:00:00Z`);
+  return !Number.isNaN(date.getTime()) && date.toISOString().slice(0, 10) === value;
+};
 
 // async route wrapper: turns thrown errors into proper JSON responses
 const wrap = (fn) => (req, res) =>
@@ -118,16 +123,29 @@ app.get('/api/services', wrap(async (req, res) => {
 }));
 
 app.post('/api/services', requireRole('admin'), wrap(async (req, res) => {
-  const { name, category = 'Wash', price = 0 } = req.body;
-  if (!name || !String(name).trim()) return res.status(400).json({ error: 'Name is required' });
-  res.json(await Service.create({ name, category, price: Number(price) || 0 }));
+  const body = req.body || {};
+  const name = String(body.name || '').trim();
+  const price = Number(body.price);
+  if (!name) return res.status(400).json({ error: 'Service name is required' });
+  if (body.price === '' || body.price === null || body.price === undefined) {
+    return res.status(400).json({ error: 'Price is required' });
+  }
+  if (!Number.isFinite(price) || price < 0) return res.status(400).json({ error: 'Enter a valid service price' });
+  res.json(await Service.create({ name, category: body.category || 'Wash', price }));
 }));
 
 app.put('/api/services/:id', requireRole('admin'), wrap(async (req, res) => {
-  const { name, category, price, active } = req.body;
+  const body = req.body || {};
+  const name = String(body.name || '').trim();
+  const price = Number(body.price);
+  if (!name) return res.status(400).json({ error: 'Service name is required' });
+  if (body.price === '' || body.price === null || body.price === undefined) {
+    return res.status(400).json({ error: 'Price is required' });
+  }
+  if (!Number.isFinite(price) || price < 0) return res.status(400).json({ error: 'Enter a valid service price' });
   const doc = await Service.findByIdAndUpdate(
     req.params.id,
-    { name, category, price: Number(price) || 0, active: !!active },
+    { name, category: body.category, price, active: !!body.active },
     { new: true, runValidators: true },
   );
   if (!doc) return res.status(404).json({ error: 'Service not found' });
@@ -146,6 +164,352 @@ app.delete('/api/services/:id', requireRole('admin'), wrap(async (req, res) => {
     ok: true,
     message: 'Service permanently deleted'
   });
+}));
+
+/* ---------------- Accessories inventory and billing ---------------- */
+app.get('/api/accessories', wrap(async (req, res) => {
+  if (req.query.all === '1' && req.user.role !== 'admin') {
+    return res.status(403).json({ error: 'Admin access required' });
+  }
+  const filter = req.query.all === '1' ? {} : { active: true };
+  let query = Product.find(filter).sort({ category: 1, name: 1 });
+  if (req.user.role !== 'admin') query = query.select('-cost');
+  res.json(await query);
+}));
+
+app.post('/api/accessories', requireRole('admin'), wrap(async (req, res) => {
+  const body = req.body || {};
+  const name = String(body.name || '').trim();
+  const category = String(body.category || 'Accessories').trim();
+  const price = Number(body.price);
+  const cost = Number(body.cost ?? 0);
+  const stock = Number(body.stock);
+  if (!name || name.length > 160 || !category || category.length > 80) {
+    return res.status(400).json({ error: 'Enter a product name and category' });
+  }
+  if (body.price === '' || body.price === null || body.price === undefined ||
+      body.cost === '' || body.cost === null || body.cost === undefined ||
+      body.stock === '' || body.stock === null || body.stock === undefined ||
+      !Number.isFinite(price) || price < 0 || !Number.isFinite(cost) || cost < 0 || !Number.isInteger(stock) || stock < 0) {
+    return res.status(400).json({ error: 'Enter valid price, cost, and whole-number stock values' });
+  }
+  const product = await Product.create({
+    name,
+    sku: String(body.sku || '').trim().toUpperCase() || undefined,
+    category,
+    description: String(body.description || '').trim(),
+    price,
+    cost,
+    stock,
+  });
+  res.status(201).json(product);
+}));
+
+app.put('/api/accessories/:id', requireRole('admin'), wrap(async (req, res) => {
+  if (!isId(req.params.id)) return res.status(404).json({ error: 'Accessory not found' });
+  const body = req.body || {};
+  const name = String(body.name || '').trim();
+  const category = String(body.category || '').trim();
+  const price = Number(body.price);
+  const cost = Number(body.cost);
+  const stock = Number(body.stock);
+  const sku = String(body.sku || '').trim().toUpperCase();
+  if (!name || name.length > 160 || !category || category.length > 80) {
+    return res.status(400).json({ error: 'Enter a product name and category' });
+  }
+  if (body.price === '' || body.price === null || body.price === undefined ||
+      body.cost === '' || body.cost === null || body.cost === undefined ||
+      body.stock === '' || body.stock === null || body.stock === undefined ||
+      !Number.isFinite(price) || price < 0 || !Number.isFinite(cost) || cost < 0 || !Number.isInteger(stock) || stock < 0) {
+    return res.status(400).json({ error: 'Enter valid price, cost, and whole-number stock values' });
+  }
+  const update = {
+    $set: {
+      name,
+      category,
+      description: String(body.description || '').trim(),
+      price,
+      cost,
+      stock,
+      active: body.active === true,
+    },
+  };
+  if (sku) update.$set.sku = sku;
+  else update.$unset = { sku: 1 };
+  const product = await Product.findByIdAndUpdate(
+    req.params.id,
+    update,
+    { new: true, runValidators: true },
+  );
+  if (!product) return res.status(404).json({ error: 'Accessory not found' });
+  res.json(product);
+}));
+
+async function nextAccessoryBillNo(date) {
+  const ymd = date.replace(/-/g, '');
+  const counter = await Counter.findOneAndUpdate(
+    { _id: `accessory-${ymd}` },
+    { $inc: { seq: 1 } },
+    { new: true, upsert: true },
+  );
+  return `GXA-${ymd}-${String(counter.seq).padStart(3, '0')}`;
+}
+
+app.get('/api/accessory-sales', wrap(async (req, res) => {
+  const { from, to, q, payment, status } = req.query;
+  const filter = {};
+  if (from || to) filter.bill_date = { ...(from && { $gte: from }), ...(to && { $lte: to }) };
+  if (payment) filter.payment_method = payment;
+  if (status) filter.status = status;
+  if (q) {
+    const rx = new RegExp(escapeRegex(q), 'i');
+    filter.$or = [{ bill_no: rx }, { customer_name: rx }, { customer_phone: rx }];
+  }
+  res.json(await AccessorySale.find(filter).select('-items').sort({ bill_date: -1, createdAt: -1 }).limit(1000));
+}));
+
+app.get('/api/accessory-sales/:id', wrap(async (req, res) => {
+  if (!isId(req.params.id)) return res.status(404).json({ error: 'Accessory bill not found' });
+  const sale = await AccessorySale.findById(req.params.id);
+  if (!sale) return res.status(404).json({ error: 'Accessory bill not found' });
+  res.json(sale);
+}));
+
+app.post('/api/accessory-sales', wrap(async (req, res) => {
+  const body = req.body || {};
+  if (!String(body.customer_name || '').trim()) {
+    return res.status(400).json({ error: 'Customer name is required' });
+  }
+  if (!Array.isArray(body.items) || body.items.length === 0 || body.items.length > 100) {
+    return res.status(400).json({ error: 'Add between 1 and 100 products to the bill' });
+  }
+  const quantities = new Map();
+  for (const item of body.items) {
+    const productId = String(item?.product_id || '');
+    const qty = Number(item?.qty);
+    if (!isId(productId) || !Number.isSafeInteger(qty) || qty < 1 || qty > 10000) {
+      return res.status(400).json({ error: 'Each item needs a valid product and whole-number quantity' });
+    }
+    const totalQty = (quantities.get(productId) || 0) + qty;
+    if (!Number.isSafeInteger(totalQty) || totalQty > 10000) {
+      return res.status(400).json({ error: 'Product quantity cannot exceed 10000 per bill' });
+    }
+    quantities.set(productId, totalQty);
+  }
+  const billDate = body.bill_date;
+  if (!isValidDate(billDate)) {
+    return res.status(400).json({ error: 'Enter a valid bill date' });
+  }
+  if (!['Cash', 'UPI', 'Card'].includes(body.payment_method)) {
+    return res.status(400).json({ error: 'Choose a valid payment method' });
+  }
+  if (body.status !== undefined && !['Paid', 'Pending'].includes(body.status)) {
+    return res.status(400).json({ error: 'Choose a valid bill status' });
+  }
+  const discountInput = Number(body.discount ?? 0);
+  const taxPercent = Number(body.tax_percent ?? 0);
+  if (!Number.isFinite(discountInput) || discountInput < 0 || !Number.isFinite(taxPercent) || taxPercent < 0) {
+    return res.status(400).json({ error: 'Discount and tax must be valid non-negative amounts' });
+  }
+  const products = await Product.find({ _id: { $in: [...quantities.keys()] }, active: true });
+  const productsById = new Map(products.map((product) => [String(product._id), product]));
+  if (productsById.size !== quantities.size) {
+    return res.status(400).json({ error: 'One or more products are unavailable' });
+  }
+  for (const [productId, qty] of quantities) {
+    if (productsById.get(productId).stock < qty) {
+      return res.status(409).json({ error: `${productsById.get(productId).name} has insufficient stock` });
+    }
+  }
+
+  const decremented = [];
+  const restoreStock = async () => {
+    const reserved = decremented.splice(0);
+    await Promise.all(reserved.map(({ productId, qty }) => Product.updateOne(
+      { _id: productId },
+      { $inc: { stock: qty } },
+    )));
+  };
+  try {
+    for (const [productId, qty] of quantities) {
+      const result = await Product.updateOne(
+        { _id: productId, active: true, stock: { $gte: qty } },
+        { $inc: { stock: -qty } },
+      );
+      if (result.matchedCount !== 1) {
+        await restoreStock();
+        return res.status(409).json({ error: `${productsById.get(productId).name} has insufficient stock` });
+      }
+      decremented.push({ productId, qty });
+    }
+  } catch (error) {
+    if (decremented.length) await restoreStock();
+    throw error;
+  }
+
+  try {
+    const items = [...quantities].map(([productId, qty]) => {
+      const product = productsById.get(productId);
+      return {
+        product_id: productId,
+        sku: product.sku || '',
+        name: product.name,
+        price: product.price,
+        qty,
+        amount: round2(product.price * qty),
+      };
+    });
+    const subtotal = round2(items.reduce((sum, item) => sum + item.amount, 0));
+    const discount = Math.min(round2(discountInput), subtotal);
+    const taxAmount = round2(((subtotal - discount) * taxPercent) / 100);
+    const sale = await AccessorySale.create({
+      bill_no: await nextAccessoryBillNo(billDate),
+      customer_name: String(body.customer_name || '').trim(),
+      customer_phone: String(body.customer_phone || '').trim(),
+      items,
+      subtotal,
+      discount,
+      tax_percent: taxPercent,
+      tax_amount: taxAmount,
+      total: round2(subtotal - discount + taxAmount),
+      payment_method: body.payment_method,
+      status: body.status || 'Paid',
+      notes: String(body.notes || '').trim(),
+      bill_date: billDate,
+    });
+    res.status(201).json(sale);
+  } catch (error) {
+    await restoreStock();
+    throw error;
+  }
+}));
+
+app.put('/api/accessory-sales/:id', wrap(async (req, res) => {
+  if (!isId(req.params.id)) return res.status(404).json({ error: 'Accessory bill not found' });
+  const body = req.body || {};
+  const customerName = String(body.customer_name || '').trim();
+  if (!customerName) return res.status(400).json({ error: 'Customer name is required' });
+  if (!isValidDate(body.bill_date)) return res.status(400).json({ error: 'Enter a valid bill date' });
+  if (!['Cash', 'UPI', 'Card'].includes(body.payment_method)) {
+    return res.status(400).json({ error: 'Choose a valid payment method' });
+  }
+  if (!['Paid', 'Pending'].includes(body.status)) {
+    return res.status(400).json({ error: 'Choose a valid bill status' });
+  }
+  if (!Array.isArray(body.items) || body.items.length === 0 || body.items.length > 100) {
+    return res.status(400).json({ error: 'A bill must contain between 1 and 100 products' });
+  }
+  const quantities = new Map();
+  for (const item of body.items) {
+    const productId = String(item?.product_id || '');
+    const qty = Number(item?.qty);
+    if (!isId(productId) || !Number.isSafeInteger(qty) || qty < 1 || qty > 10000) {
+      return res.status(400).json({ error: 'Each item needs a valid product and whole-number quantity' });
+    }
+    const totalQty = (quantities.get(productId) || 0) + qty;
+    if (!Number.isSafeInteger(totalQty) || totalQty > 10000) {
+      return res.status(400).json({ error: 'Product quantity cannot exceed 10000 per bill' });
+    }
+    quantities.set(productId, totalQty);
+  }
+  const discountInput = Number(body.discount ?? 0);
+  const taxPercent = Number(body.tax_percent ?? 0);
+  if (!Number.isFinite(discountInput) || discountInput < 0 || !Number.isFinite(taxPercent) || taxPercent < 0) {
+    return res.status(400).json({ error: 'Discount and tax must be valid non-negative amounts' });
+  }
+
+  const sale = await AccessorySale.findById(req.params.id);
+  if (!sale) return res.status(404).json({ error: 'Accessory bill not found' });
+  const oldItems = new Map(sale.items.map((item) => [item.product_id, item]));
+  const allProductIds = new Set([...oldItems.keys(), ...quantities.keys()]);
+  const products = await Product.find({ _id: { $in: [...allProductIds] } });
+  const productsById = new Map(products.map((product) => [String(product._id), product]));
+  const changes = [];
+
+  for (const productId of allProductIds) {
+    const oldQty = oldItems.get(productId)?.qty || 0;
+    const newQty = quantities.get(productId) || 0;
+    const delta = newQty - oldQty;
+    const product = productsById.get(productId);
+    if (delta && !product) {
+      return res.status(409).json({ error: 'A product on this bill is no longer available for stock adjustment' });
+    }
+    if (delta > 0 && !product.active) {
+      return res.status(409).json({ error: `${product.name} is hidden and cannot be added to this bill` });
+    }
+    if (delta > 0 && product.stock < delta) {
+      return res.status(409).json({ error: `${product.name} has insufficient stock` });
+    }
+  }
+
+  const rollbackStock = async () => {
+    const applied = changes.splice(0);
+    await Promise.all(applied.map(({ productId, delta }) => Product.updateOne(
+      { _id: productId },
+      { $inc: { stock: delta } },
+    )));
+  };
+  try {
+    for (const productId of allProductIds) {
+      const oldQty = oldItems.get(productId)?.qty || 0;
+      const newQty = quantities.get(productId) || 0;
+      const delta = newQty - oldQty;
+      if (!delta) continue;
+      const filter = { _id: productId };
+      if (delta > 0) {
+        filter.active = true;
+        filter.stock = { $gte: delta };
+      }
+      const result = await Product.updateOne(filter, { $inc: { stock: -delta } });
+      if (result.matchedCount !== 1) {
+        await rollbackStock();
+        return res.status(409).json({ error: `${productsById.get(productId).name} has insufficient stock` });
+      }
+      changes.push({ productId, delta });
+    }
+
+    const items = [...quantities].map(([productId, qty]) => {
+      const previous = oldItems.get(productId);
+      const product = productsById.get(productId);
+      const name = previous?.name || product.name;
+      const sku = previous?.sku || product.sku || '';
+      const price = previous?.price ?? product.price;
+      return { product_id: productId, name, sku, price, qty, amount: round2(price * qty) };
+    });
+    const subtotal = round2(items.reduce((sum, item) => sum + item.amount, 0));
+    const discount = Math.min(round2(discountInput), subtotal);
+    const taxAmount = round2(((subtotal - discount) * taxPercent) / 100);
+    const updated = await AccessorySale.findOneAndUpdate(
+      { _id: req.params.id, __v: Number(sale.__v) || 0 },
+      {
+        $set: {
+          customer_name: customerName,
+          customer_phone: String(body.customer_phone || '').trim(),
+          items,
+          subtotal,
+          discount,
+          tax_percent: taxPercent,
+          tax_amount: taxAmount,
+          total: round2(subtotal - discount + taxAmount),
+          payment_method: body.payment_method,
+          status: body.status,
+          notes: String(body.notes || '').trim(),
+          bill_date: body.bill_date,
+        },
+        $inc: { __v: 1 },
+      },
+      { new: true, runValidators: true },
+    );
+    if (!updated) {
+      await rollbackStock();
+      return res.status(409).json({ error: 'Accessory bill changed while editing. Reload and try again.' });
+    }
+    changes.length = 0;
+    res.json(updated);
+  } catch (error) {
+    if (changes.length) await rollbackStock();
+    throw error;
+  }
 }));
 
 /* ---------------- Bills ---------------- */
@@ -176,11 +540,14 @@ app.get('/api/bills/:id', wrap(async (req, res) => {
 }));
 
 app.post('/api/bills', wrap(async (req, res) => {
-  const b = req.body;
+  const b = req.body || {};
+  if (!String(b.customer_name || '').trim()) return res.status(400).json({ error: 'Customer name is required' });
+  if (!String(b.vehicle_no || '').trim()) return res.status(400).json({ error: 'Vehicle number is required' });
+  if (!isValidDate(b.bill_date)) return res.status(400).json({ error: 'Enter a valid bill date' });
   if (!Array.isArray(b.items) || b.items.length === 0) {
     return res.status(400).json({ error: 'Add at least one service' });
   }
-  const date = /^\d{4}-\d{2}-\d{2}$/.test(b.bill_date || '') ? b.bill_date : today();
+  const date = b.bill_date;
   const items = b.items.map((i) => {
     const price = Number(i.price) || 0;
     const qty = Math.max(1, parseInt(i.qty, 10) || 1);
@@ -211,6 +578,8 @@ app.post('/api/bills', wrap(async (req, res) => {
 app.put('/api/bills/:id', wrap(async (req, res) => {
   if (!isId(req.params.id)) return res.status(404).json({ error: 'Bill not found' });
   const b = req.body || {};
+  if (!String(b.customer_name || '').trim()) return res.status(400).json({ error: 'Customer name is required' });
+  if (!String(b.vehicle_no || '').trim()) return res.status(400).json({ error: 'Vehicle number is required' });
   if (!Array.isArray(b.items) || b.items.length === 0) {
     return res.status(400).json({ error: 'Add at least one service' });
   }
@@ -310,17 +679,19 @@ app.get('/api/expenses', wrap(async (req, res) => {
 }));
 
 app.post('/api/expenses', wrap(async (req, res) => {
-  const { title, category = 'Other', amount, payment_method = 'Cash', notes = '', expense_date } = req.body;
-  if (!title || !(Number(amount) > 0)) return res.status(400).json({ error: 'Title and a positive amount are required' });
+  const { title, category = 'Other', amount, payment_method = 'Cash', notes = '', expense_date } = req.body || {};
+  if (!String(title || '').trim() || !(Number(amount) > 0)) return res.status(400).json({ error: 'Expense description and a positive amount are required' });
+  if (!isValidDate(expense_date)) return res.status(400).json({ error: 'Enter a valid expense date' });
   res.json(await Expense.create({
     title, category, amount: round2(amount), payment_method, notes,
-    expense_date: /^\d{4}-\d{2}-\d{2}$/.test(expense_date || '') ? expense_date : today(),
+    expense_date,
   }));
 }));
 
 app.put('/api/expenses/:id', requireRole('admin'), wrap(async (req, res) => {
-  const { title, category, amount, payment_method, notes, expense_date } = req.body;
-  if (!title || !(Number(amount) > 0)) return res.status(400).json({ error: 'Title and a positive amount are required' });
+  const { title, category, amount, payment_method, notes, expense_date } = req.body || {};
+  if (!String(title || '').trim() || !(Number(amount) > 0)) return res.status(400).json({ error: 'Expense description and a positive amount are required' });
+  if (!isValidDate(expense_date)) return res.status(400).json({ error: 'Enter a valid expense date' });
   const doc = await Expense.findByIdAndUpdate(
     req.params.id,
     { title, category, amount: round2(amount), payment_method, notes: notes || '', expense_date },

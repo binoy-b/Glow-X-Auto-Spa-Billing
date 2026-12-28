@@ -1,5 +1,6 @@
 import { useEffect, useState } from 'react';
 import { Eye, EyeOff, X } from 'lucide-react';
+import { useRequestLoading } from './BrandLoader.jsx';
 
 export function PasswordInput({ id, ...props }) {
   const [visible, setVisible] = useState(false);
@@ -87,6 +88,9 @@ export function Toast({ toast }) {
 }
 
 export function Empty({ icon: Icon, text }) {
+  const isLoading = useRequestLoading();
+  if (isLoading) return null;
+
   return (
     <div className="empty">
       {Icon && <Icon size={36} />}

@@ -49,6 +49,7 @@ export default function Expenses() {
     if (!edit.title.trim()) errors.title = 'Expense title is required';
     if (!edit.amount) errors.amount = 'Amount is required';
     else if (!(Number(edit.amount) > 0)) errors.amount = 'Amount must be greater than zero';
+    if (!edit.expense_date) errors.expense_date = 'Expense date is required';
     setFieldErrors(errors);
     if (Object.keys(errors).length) return;
 
@@ -157,17 +158,20 @@ export default function Expenses() {
         <Modal title={edit.id ? 'Edit expense' : 'Add expense'} onClose={() => { setEdit(null); setFieldErrors({}); }}
           footer={<><button className="btn" onClick={() => setEdit(null)}>Cancel</button><button className="btn primary" onClick={save}>Save expense</button></>}>
           <div className="form-grid">
-            <div className="full"><label className="f" htmlFor="expense-title">What was it for?</label><input id="expense-title" autoFocus value={edit.title}
+            <div className="full"><label className="f" htmlFor="expense-title">What was it for?</label><input id="expense-title" autoFocus required value={edit.title}
               className={fieldErrors.title ? 'input-error' : ''} aria-invalid={!!fieldErrors.title}
               aria-describedby={fieldErrors.title ? 'expense-title-error' : undefined}
               onChange={set('title')} placeholder="e.g. Car shampoo 20L" />
               <FieldError id="expense-title-error">{fieldErrors.title}</FieldError></div>
-            <div><label className="f" htmlFor="expense-amount">Amount ({settings.currency || '₹'})</label><input id="expense-amount" type="number" min="0" value={edit.amount}
+            <div><label className="f" htmlFor="expense-amount">Amount ({settings.currency || '₹'})</label><input id="expense-amount" type="number" min="0.01" step="0.01" required value={edit.amount}
               className={fieldErrors.amount ? 'input-error' : ''} aria-invalid={!!fieldErrors.amount}
               aria-describedby={fieldErrors.amount ? 'expense-amount-error' : undefined}
               onChange={set('amount')} />
               <FieldError id="expense-amount-error">{fieldErrors.amount}</FieldError></div>
-            <div><label className="f">Date</label><input type="date" value={edit.expense_date} onChange={set('expense_date')} /></div>
+            <div><label className="f" htmlFor="expense-date">Date</label><input id="expense-date" type="date" required value={edit.expense_date}
+              className={fieldErrors.expense_date ? 'input-error' : ''} aria-invalid={!!fieldErrors.expense_date}
+              aria-describedby={fieldErrors.expense_date ? 'expense-date-error' : undefined} onChange={set('expense_date')} />
+              <FieldError id="expense-date-error">{fieldErrors.expense_date}</FieldError></div>
             <div><label className="f">Category</label><select value={edit.category} onChange={set('category')}>{EXPENSE_CATEGORIES.map((c) => <option key={c}>{c}</option>)}</select></div>
             <div><label className="f">Paid by</label><select value={edit.payment_method} onChange={set('payment_method')}>{PAYMENT_METHODS.map((c) => <option key={c}>{c}</option>)}</select></div>
             <div className="full"><label className="f">Notes</label><textarea value={edit.notes} onChange={set('notes')} placeholder="Optional" /></div>

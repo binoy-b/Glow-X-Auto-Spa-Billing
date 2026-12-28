@@ -714,8 +714,24 @@ const ifPaid = (value, extra) => ({
 });
 
 async function summary(from, to) {
-  const [[i = {}], [e = {}]] = await Promise.all([
+  const [serviceRows, accessoryRows, expenseRows] = await Promise.all([
     Bill.aggregate([
+      { $match: dateRange('bill_date', from, to) },
+      {
+        $group: {
+          _id: null,
+          income: ifPaid('$total'),
+          paid_count: ifPaid(1),
+          discounts: ifPaid('$discount'),
+          cash: ifPaid('$total', { $eq: ['$payment_method', 'Cash'] }),
+          upi: ifPaid('$total', { $eq: ['$payment_method', 'UPI'] }),
+          card: ifPaid('$total', { $eq: ['$payment_method', 'Card'] }),
+          pending: { $sum: { $cond: [{ $eq: ['$status', 'Pending'] }, '$total', 0] } },
+          pending_count: { $sum: { $cond: [{ $eq: ['$status', 'Pending'] }, 1, 0] } },
+        },
+      },
+    ]),
+    AccessorySale.aggregate([
       { $match: dateRange('bill_date', from, to) },
       {
         $group: {
@@ -736,28 +752,47 @@ async function summary(from, to) {
       { $group: { _id: null, expenses: { $sum: '$amount' }, expense_count: { $sum: 1 } } },
     ]),
   ]);
-  const income = i.income || 0;
+  const [i = {}] = serviceRows;
+  const [a = {}] = accessoryRows;
+  const [e = {}] = expenseRows;
+  const serviceIncome = i.income || 0;
+  const accessoryIncome = a.income || 0;
+  const income = serviceIncome + accessoryIncome;
   const expenses = e.expenses || 0;
-  const bills = i.paid_count || 0;
+  const serviceBills = i.paid_count || 0;
+  const accessoryBills = a.paid_count || 0;
+  const bills = serviceBills + accessoryBills;
   return {
     from, to,
     income: round2(income),
+    service_income: round2(serviceIncome),
+    accessory_income: round2(accessoryIncome),
     expenses: round2(expenses),
     profit: round2(income - expenses),
     bills,
+    service_bills: serviceBills,
+    accessory_bills: accessoryBills,
     expense_count: e.expense_count || 0,
-    pending: round2(i.pending || 0),
-    pending_count: i.pending_count || 0,
-    discounts: round2(i.discounts || 0),
+    pending: round2((i.pending || 0) + (a.pending || 0)),
+    pending_count: (i.pending_count || 0) + (a.pending_count || 0),
+    discounts: round2((i.discounts || 0) + (a.discounts || 0)),
     avg_bill: bills ? round2(income / bills) : 0,
-    payments: { cash: round2(i.cash || 0), upi: round2(i.upi || 0), card: round2(i.card || 0) },
+    payments: {
+      cash: round2((i.cash || 0) + (a.cash || 0)),
+      upi: round2((i.upi || 0) + (a.upi || 0)),
+      card: round2((i.card || 0) + (a.card || 0)),
+    },
   };
 }
 
 // One row per calendar day in [from, to], zero-filled
 async function daily(from, to) {
-  const [b, e] = await Promise.all([
+  const [b, a, e] = await Promise.all([
     Bill.aggregate([
+      { $match: { ...dateRange('bill_date', from, to), status: 'Paid' } },
+      { $group: { _id: '$bill_date', income: { $sum: '$total' }, bills: { $sum: 1 } } },
+    ]),
+    AccessorySale.aggregate([
       { $match: { ...dateRange('bill_date', from, to), status: 'Paid' } },
       { $group: { _id: '$bill_date', income: { $sum: '$total' }, bills: { $sum: 1 } } },
     ]),
@@ -766,20 +801,48 @@ async function daily(from, to) {
       { $group: { _id: '$expense_date', expenses: { $sum: '$amount' } } },
     ]),
   ]);
-  const inc = new Map(b.map((x) => [x._id, x]));
+  const serviceIncomeByDate = new Map(b.map((x) => [x._id, x]));
+  const accessoryIncomeByDate = new Map(a.map((x) => [x._id, x]));
   const exp = new Map(e.map((x) => [x._id, x]));
   const out = [];
   for (let t = Date.parse(from + 'T00:00:00Z'), end = Date.parse(to + 'T00:00:00Z'); t <= end; t += 86400000) {
     const date = new Date(t).toISOString().slice(0, 10);
-    const income = round2(inc.get(date)?.income || 0);
+    const service = serviceIncomeByDate.get(date);
+    const accessory = accessoryIncomeByDate.get(date);
+    const serviceIncome = round2(service?.income || 0);
+    const accessoryIncome = round2(accessory?.income || 0);
+    const income = round2(serviceIncome + accessoryIncome);
     const expenses = round2(exp.get(date)?.expenses || 0);
-    out.push({ date, income, expenses, bills: inc.get(date)?.bills || 0, profit: round2(income - expenses) });
+    const serviceBills = service?.bills || 0;
+    const accessoryBills = accessory?.bills || 0;
+    out.push({
+      date,
+      income,
+      service_income: serviceIncome,
+      accessory_income: accessoryIncome,
+      expenses,
+      bills: serviceBills + accessoryBills,
+      service_bills: serviceBills,
+      accessory_bills: accessoryBills,
+      profit: round2(income - expenses),
+    });
   }
   return out;
 }
 
 function topServices(from, to, limit = 8) {
   return Bill.aggregate([
+    { $match: { ...dateRange('bill_date', from, to), status: 'Paid' } },
+    { $unwind: '$items' },
+    { $group: { _id: '$items.name', qty: { $sum: '$items.qty' }, revenue: { $sum: '$items.amount' } } },
+    { $sort: { revenue: -1 } },
+    { $limit: limit },
+    { $project: { _id: 0, name: '$_id', qty: 1, revenue: { $round: ['$revenue', 2] } } },
+  ]);
+}
+
+function topAccessories(from, to, limit = 8) {
+  return AccessorySale.aggregate([
     { $match: { ...dateRange('bill_date', from, to), status: 'Paid' } },
     { $unwind: '$items' },
     { $group: { _id: '$items.name', qty: { $sum: '$items.qty' }, revenue: { $sum: '$items.amount' } } },
@@ -812,41 +875,65 @@ app.get('/api/reports/range', wrap(async (req, res) => {
   const t = today();
   const from = req.query.from || t;
   const to = req.query.to || t;
-  const [s, d, ts, ec] = await Promise.all([summary(from, to), daily(from, to), topServices(from, to), expenseByCategory(from, to)]);
-  res.json({ summary: s, daily: d, topServices: ts, expenseCategories: ec });
+  const [s, d, ts, ta, ec] = await Promise.all([
+    summary(from, to), daily(from, to), topServices(from, to), topAccessories(from, to), expenseByCategory(from, to),
+  ]);
+  res.json({ summary: s, daily: d, topServices: ts, topAccessories: ta, expenseCategories: ec });
 }));
 
 app.get('/api/reports/daily', wrap(async (req, res) => {
   const date = req.query.date || today();
-  const [s, bills, expenses, ts, ec] = await Promise.all([
+  const [s, bills, accessoryBills, expenses, ts, ta, ec] = await Promise.all([
     summary(date, date),
     Bill.find({ bill_date: date }).select('-items').sort({ createdAt: 1 }),
+    AccessorySale.find({ bill_date: date }).select('-items').sort({ createdAt: 1 }),
     Expense.find({ expense_date: date }).sort({ createdAt: 1 }),
     topServices(date, date),
+    topAccessories(date, date),
     expenseByCategory(date, date),
   ]);
-  res.json({ date, summary: s, bills, expenses, topServices: ts, expenseCategories: ec });
+  res.json({ date, summary: s, bills, accessoryBills, expenses, topServices: ts, topAccessories: ta, expenseCategories: ec });
 }));
 
 app.get('/api/reports/monthly', wrap(async (req, res) => {
   const month = /^\d{4}-\d{2}$/.test(req.query.month || '') ? req.query.month : today().slice(0, 7);
   const { from, to } = monthBounds(month);
-  const [s, d, ts, ec] = await Promise.all([summary(from, to), daily(from, to), topServices(from, to), expenseByCategory(from, to)]);
-  res.json({ month, from, to, summary: s, daily: d, topServices: ts, expenseCategories: ec });
+  const [s, d, ts, ta, ec] = await Promise.all([
+    summary(from, to), daily(from, to), topServices(from, to), topAccessories(from, to), expenseByCategory(from, to),
+  ]);
+  res.json({ month, from, to, summary: s, daily: d, topServices: ts, topAccessories: ta, expenseCategories: ec });
 }));
 
 app.get('/api/reports/yearly', wrap(async (req, res) => {
   const year = /^\d{4}$/.test(req.query.year || '') ? req.query.year : today().slice(0, 4);
   const from = `${year}-01-01`;
   const to = `${year}-12-31`;
-  const [days, s, ts] = await Promise.all([daily(from, to), summary(from, to), topServices(from, to)]);
-  const months = Array.from({ length: 12 }, (_, i) => ({ month: `${year}-${String(i + 1).padStart(2, '0')}`, income: 0, expenses: 0, bills: 0 }));
+  const [days, s, ts, ta] = await Promise.all([
+    daily(from, to), summary(from, to), topServices(from, to), topAccessories(from, to),
+  ]);
+  const months = Array.from({ length: 12 }, (_, i) => ({
+    month: `${year}-${String(i + 1).padStart(2, '0')}`,
+    income: 0, service_income: 0, accessory_income: 0,
+    expenses: 0, bills: 0, service_bills: 0, accessory_bills: 0,
+  }));
   for (const d of days) {
     const row = months[Number(d.date.slice(5, 7)) - 1];
-    row.income += d.income; row.expenses += d.expenses; row.bills += d.bills;
+    row.income += d.income;
+    row.service_income += d.service_income;
+    row.accessory_income += d.accessory_income;
+    row.expenses += d.expenses;
+    row.bills += d.bills;
+    row.service_bills += d.service_bills;
+    row.accessory_bills += d.accessory_bills;
   }
-  months.forEach((r) => { r.income = round2(r.income); r.expenses = round2(r.expenses); r.profit = round2(r.income - r.expenses); });
-  res.json({ year, months, summary: s, topServices: ts });
+  months.forEach((r) => {
+    r.income = round2(r.income);
+    r.service_income = round2(r.service_income);
+    r.accessory_income = round2(r.accessory_income);
+    r.expenses = round2(r.expenses);
+    r.profit = round2(r.income - r.expenses);
+  });
+  res.json({ year, months, summary: s, topServices: ts, topAccessories: ta });
 }));
 
 /* ---------------- User management ---------------- */

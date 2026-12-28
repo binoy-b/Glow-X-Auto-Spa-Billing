@@ -24,12 +24,16 @@ export default function Dashboard() {
       api.monthly(monthStr()),
       api.range({ from: addDays(t, -13), to: t }),
       api.bills({ from: t, to: t }),
+      api.accessorySales({ from: t, to: t }),
     ])
-      .then(([s, mo, r, b]) => {
+      .then(([s, mo, r, bills, accessoryBills]) => {
         setToday(s);
         setMonth(mo);
         setTrend(r.daily.map((d) => ({ ...d, label: d.date.slice(8) + '/' + d.date.slice(5, 7) })));
-        setRecent(b.slice(0, 6));
+        setRecent([
+          ...bills.map((bill) => ({ ...bill, bill_type: 'service' })),
+          ...accessoryBills.map((bill) => ({ ...bill, bill_type: 'accessory' })),
+        ].sort((a, b) => new Date(b.createdAt) - new Date(a.createdAt)).slice(0, 8));
       })
       .catch((e) => setError(e.message));
   }, []);
@@ -38,6 +42,10 @@ export default function Dashboard() {
   if (!today || !month) return <div className="card"><Empty icon={LayoutDashboard} text="No dashboard data to display" /></div>;
   const ms = month.summary;
   const hasTrendData = trend.some((day) => day.income || day.expenses);
+  const topItems = [
+    ...(month.topServices || []).map((item) => ({ ...item, type: 'Service' })),
+    ...(month.topAccessories || []).map((item) => ({ ...item, type: 'Accessory' })),
+  ].sort((a, b) => b.revenue - a.revenue).slice(0, 6);
 
   return (
     <>
@@ -67,6 +75,11 @@ export default function Dashboard() {
           sub={ms.income ? `${Math.round((ms.profit / ms.income) * 100)}% margin` : '—'} subClass={ms.profit >= 0 ? 'pos' : 'neg'} />
       </div>
 
+      <div className="grid g2 mb">
+        <Stat icon={ReceiptText} tone="green" label="Today's accessory sales" value={m(today.accessory_income)} sub={`${today.accessory_bills} paid accessory bills`} />
+        <Stat icon={ReceiptText} tone="violet" label="This month's accessory sales" value={m(ms.accessory_income)} sub={`${ms.accessory_bills} paid accessory bills`} />
+      </div>
+
       <div className="grid g-main mb">
         <div className="card">
           <div className="card-head">
@@ -94,14 +107,14 @@ export default function Dashboard() {
         </div>
 
         <div className="card">
-          <div className="card-head"><h3>Top services this month</h3></div>
+          <div className="card-head"><h3>Top services & accessories this month</h3></div>
           <div className="card-pad">
-            {month.topServices.length === 0 ? <Empty icon={Wrench} text="No sales yet this month" /> :
-              month.topServices.slice(0, 6).map((s, i, arr) => (
-                <div className="bar-row" key={s.name}>
-                  <b style={{ fontSize: 13 }}>{s.name} <span style={{ color: 'var(--muted)', fontWeight: 600 }}>×{s.qty}</span></b>
-                  <b>{m(s.revenue)}</b>
-                  <div className="bar"><i style={{ width: `${(s.revenue / arr[0].revenue) * 100}%`, background: 'linear-gradient(90deg,#0057d9,#6cd8fc)' }} /></div>
+            {topItems.length === 0 ? <Empty icon={Wrench} text="No sales yet this month" /> :
+              topItems.map((item, index) => (
+                <div className="bar-row" key={`${item.type}-${item.name}`}>
+                  <b style={{ fontSize: 13 }}>{item.name} <span className="badge b-cyan" style={{ marginLeft: 5 }}>{item.type}</span> <span style={{ color: 'var(--muted)', fontWeight: 600 }}>×{item.qty}</span></b>
+                  <b>{m(item.revenue)}</b>
+                  <div className="bar"><i style={{ width: `${topItems[0].revenue ? (item.revenue / topItems[0].revenue) * 100 : 0}%`, background: item.type === 'Accessory' ? 'linear-gradient(90deg,#10b981,#6cd8fc)' : 'linear-gradient(90deg,#0057d9,#6cd8fc)' }} /></div>
                 </div>
               ))}
           </div>
@@ -109,14 +122,18 @@ export default function Dashboard() {
       </div>
 
       <div className="card">
-        <div className="card-head"><h3>Today's bills</h3><Link to="/bills" className="btn sm">View all</Link></div>
+        <div className="card-head">
+          <h3>Today's bills</h3>
+          <div className="row"><Link to="/bills" className="btn sm">Service bills</Link><Link to="/accessory-bills" className="btn sm">Accessory bills</Link></div>
+        </div>
         <div className="table-wrap" style={{ marginTop: 12 }}>
           {recent.length === 0 ? <Empty icon={ReceiptText} text="No bills yet today. Create the first one!" /> : (
             <table>
-              <thead><tr><th>Bill</th><th>Customer</th><th>Vehicle</th><th>Payment</th><th>Status</th><th className="num">Total</th></tr></thead>
+              <thead><tr><th>Type</th><th>Bill</th><th>Customer</th><th>Vehicle</th><th>Payment</th><th>Status</th><th className="num">Total</th></tr></thead>
               <tbody>
                 {recent.map((b) => (
                   <tr key={b.id}>
+                    <td><span className={'badge ' + (b.bill_type === 'accessory' ? 'b-green' : 'b-cyan')}>{b.bill_type === 'accessory' ? 'Accessory' : 'Service'}</span></td>
                     <td className="mono">{b.bill_no}</td>
                     <td>{b.customer_name || 'Walk-in'}</td>
                     <td>{b.vehicle_no || '—'}</td>

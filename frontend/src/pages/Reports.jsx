@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react';
-import { Download, Printer, IndianRupee, TrendingDown, TrendingUp, Receipt, Banknote, Smartphone, CreditCard, BarChart3, ReceiptText, Wallet, Wrench, CalendarDays } from 'lucide-react';
+import { Download, Printer, IndianRupee, TrendingDown, TrendingUp, Receipt, Banknote, Smartphone, CreditCard, BarChart3, ReceiptText, Wallet, Wrench, CalendarDays, Package } from 'lucide-react';
 import { Bar, BarChart, CartesianGrid, Legend, Line, LineChart, ResponsiveContainer, Tooltip, XAxis, YAxis } from 'recharts';
 import { api } from '../api';
 import { Empty, Stat } from '../components/ui.jsx';
@@ -40,20 +40,24 @@ export default function Reports() {
     const s = data.summary;
     const rows = [
       [`GlowX Auto Spa — ${tab} report`, label], [],
-      ['Income', s.income], ['Expenses', s.expenses], ['Profit', s.profit], ['Bills', s.bills],
+      ['Income', s.income], ['Service income', s.service_income], ['Accessory income', s.accessory_income],
+      ['Expenses', s.expenses], ['Profit', s.profit], ['Bills', s.bills],
+      ['Service bills', s.service_bills], ['Accessory bills', s.accessory_bills],
       ['Cash', s.payments?.cash], ['UPI', s.payments?.upi], ['Card', s.payments?.card], ['Pending', s.pending], [],
     ];
     if (tab === 'daily') {
       rows.push(['BILLS'], ['Bill no', 'Customer', 'Vehicle', 'Payment', 'Status', 'Total']);
       data.bills.forEach((b) => rows.push([b.bill_no, b.customer_name, b.vehicle_no, b.payment_method, b.status, b.total]));
+      rows.push([], ['ACCESSORY BILLS'], ['Bill no', 'Customer', 'Payment', 'Status', 'Total']);
+      data.accessoryBills.forEach((b) => rows.push([b.bill_no, b.customer_name, b.payment_method, b.status, b.total]));
       rows.push([], ['EXPENSES'], ['Title', 'Category', 'Amount']);
       data.expenses.forEach((e) => rows.push([e.title, e.category, e.amount]));
     } else if (tab === 'monthly') {
-      rows.push(['Date', 'Bills', 'Income', 'Expenses', 'Profit']);
-      data.daily.forEach((d) => rows.push([d.date, d.bills, d.income, d.expenses, d.profit]));
+      rows.push(['Date', 'Bills', 'Service bills', 'Accessory bills', 'Income', 'Service income', 'Accessory income', 'Expenses', 'Profit']);
+      data.daily.forEach((d) => rows.push([d.date, d.bills, d.service_bills, d.accessory_bills, d.income, d.service_income, d.accessory_income, d.expenses, d.profit]));
     } else {
-      rows.push(['Month', 'Bills', 'Income', 'Expenses', 'Profit']);
-      data.months.forEach((d) => rows.push([d.month, d.bills, d.income, d.expenses, d.profit]));
+      rows.push(['Month', 'Bills', 'Service bills', 'Accessory bills', 'Income', 'Service income', 'Accessory income', 'Expenses', 'Profit']);
+      data.months.forEach((d) => rows.push([d.month, d.bills, d.service_bills, d.accessory_bills, d.income, d.service_income, d.accessory_income, d.expenses, d.profit]));
     }
     downloadCSV(`glowx_${tab}_report_${tab === 'daily' ? date : tab === 'monthly' ? month : year}.csv`, rows);
   }
@@ -68,6 +72,10 @@ export default function Reports() {
     : [];
   const hasChartActivity = chartData.some((row) => row.income || row.expenses || row.profit);
   const cats = data?.expenseCategories || [];
+  const topItems = [
+    ...(data?.topServices || []).map((item) => ({ ...item, type: 'Service' })),
+    ...(data?.topAccessories || []).map((item) => ({ ...item, type: 'Accessory' })),
+  ].sort((a, b) => b.revenue - a.revenue);
 
   return (
     <>
@@ -96,6 +104,11 @@ export default function Reports() {
             <Stat icon={TrendingUp} tone={s.profit >= 0 ? 'green' : 'red'} label="Net profit" value={m(s.profit)}
               sub={s.income ? `${Math.round((s.profit / s.income) * 100)}% margin` : '—'} subClass={s.profit >= 0 ? 'pos' : 'neg'} />
             <Stat icon={Receipt} tone="amber" label="Pending" value={m(s.pending)} sub={`${s.pending_count} unpaid • discounts ${m(s.discounts)}`} />
+          </div>
+
+          <div className="grid g2 mb">
+            <Stat icon={Wrench} tone="violet" label="Service income" value={m(s.service_income)} sub={`${s.service_bills} paid service bills`} />
+            <Stat icon={Package} tone="green" label="Accessory income" value={m(s.accessory_income)} sub={`${s.accessory_bills} paid accessory bills`} />
           </div>
 
           <div className="grid g3 mb">
@@ -140,16 +153,16 @@ export default function Reports() {
             </div>
           )}
 
-          <div className="grid g2 mb">
+          <div className="grid g3 mb">
             <div className="card">
-              <div className="card-head"><h3>Top services</h3></div>
+              <div className="card-head"><h3>Top services & accessories</h3></div>
               <div className="card-pad">
-                {(data.topServices || []).length === 0 ? <Empty icon={Wrench} text="No sales in this period" /> :
-                  data.topServices.map((x, _i, arr) => (
-                    <div className="bar-row" key={x.name}>
-                      <b style={{ fontSize: 13 }}>{x.name} <span style={{ color: 'var(--muted)', fontWeight: 600 }}>×{x.qty}</span></b>
+                {topItems.length === 0 ? <Empty icon={Wrench} text="No sales in this period" /> :
+                  topItems.map((x, _i, arr) => (
+                    <div className="bar-row" key={`${x.type}-${x.name}`}>
+                      <b style={{ fontSize: 13 }}>{x.name} <span className="badge b-cyan" style={{ marginLeft: 5 }}>{x.type}</span> <span style={{ color: 'var(--muted)', fontWeight: 600 }}>×{x.qty}</span></b>
                       <b>{m(x.revenue)}</b>
-                      <div className="bar"><i style={{ width: `${(x.revenue / arr[0].revenue) * 100}%`, background: 'linear-gradient(90deg,#0057d9,#6cd8fc)' }} /></div>
+                      <div className="bar"><i style={{ width: `${arr[0].revenue ? (x.revenue / arr[0].revenue) * 100 : 0}%`, background: x.type === 'Accessory' ? 'linear-gradient(90deg,#10b981,#6cd8fc)' : 'linear-gradient(90deg,#0057d9,#6cd8fc)' }} /></div>
                     </div>
                   ))}
               </div>
@@ -171,7 +184,7 @@ export default function Reports() {
           </div>
 
           {tab === 'daily' && (
-            <div className="grid g2">
+            <div className="grid g3">
               <div className="card">
                 <div className="card-head"><h3>Bills ({data.bills.length})</h3></div>
                 <div className="table-wrap" style={{ marginTop: 10 }}>
@@ -180,6 +193,19 @@ export default function Reports() {
                       <thead><tr><th>Bill</th><th>Customer</th><th>Pay</th><th className="num">Total</th></tr></thead>
                       <tbody>{data.bills.map((b) => (
                         <tr key={b.id}><td className="mono">{b.bill_no.slice(-7)}</td><td>{b.customer_name || b.vehicle_no || 'Walk-in'}{b.status !== 'Paid' && <span className="badge b-amber" style={{ marginLeft: 6 }}>{b.status}</span>}</td><td>{b.payment_method}</td><td className="num"><b>{m(b.total)}</b></td></tr>
+                      ))}</tbody>
+                    </table>
+                  )}
+                </div>
+              </div>
+              <div className="card">
+                <div className="card-head"><h3>Accessory bills ({data.accessoryBills.length})</h3></div>
+                <div className="table-wrap" style={{ marginTop: 10 }}>
+                  {data.accessoryBills.length === 0 ? <Empty icon={ReceiptText} text="No accessory bills this day" /> : (
+                    <table>
+                      <thead><tr><th>Bill</th><th>Customer</th><th>Pay</th><th className="num">Total</th></tr></thead>
+                      <tbody>{data.accessoryBills.map((bill) => (
+                        <tr key={bill.id}><td className="mono">{bill.bill_no.slice(-7)}</td><td>{bill.customer_name}{bill.status !== 'Paid' && <span className="badge b-amber" style={{ marginLeft: 6 }}>{bill.status}</span>}</td><td>{bill.payment_method}</td><td className="num"><b>{m(bill.total)}</b></td></tr>
                       ))}</tbody>
                     </table>
                   )}
@@ -207,11 +233,11 @@ export default function Reports() {
               <div className="table-wrap" style={{ marginTop: 10 }}>
                 {data.daily.some((d) => d.bills || d.income || d.expenses) ? (
                   <table>
-                    <thead><tr><th>Date</th><th className="num">Bills</th><th className="num">Income</th><th className="num">Expenses</th><th className="num">Profit</th></tr></thead>
+                    <thead><tr><th>Date</th><th className="num">Bills</th><th className="num">Accessory bills</th><th className="num">Income</th><th className="num">Accessory income</th><th className="num">Expenses</th><th className="num">Profit</th></tr></thead>
                     <tbody>
                       {data.daily.filter((d) => d.bills || d.income || d.expenses).map((d) => (
                         <tr key={d.date}>
-                          <td>{fmtDate(d.date)}</td><td className="num">{d.bills}</td><td className="num">{m(d.income)}</td><td className="num">{m(d.expenses)}</td>
+                          <td>{fmtDate(d.date)}</td><td className="num">{d.bills}</td><td className="num">{d.accessory_bills}</td><td className="num">{m(d.income)}</td><td className="num">{m(d.accessory_income)}</td><td className="num">{m(d.expenses)}</td>
                           <td className={'num ' + (d.profit >= 0 ? 'pos' : 'neg')}><b>{m(d.profit)}</b></td>
                         </tr>
                       ))}
@@ -228,11 +254,11 @@ export default function Reports() {
               <div className="table-wrap" style={{ marginTop: 10 }}>
                 {data.months.some((d) => d.bills || d.income || d.expenses) ? (
                   <table>
-                    <thead><tr><th>Month</th><th className="num">Bills</th><th className="num">Income</th><th className="num">Expenses</th><th className="num">Profit</th></tr></thead>
+                    <thead><tr><th>Month</th><th className="num">Bills</th><th className="num">Accessory bills</th><th className="num">Income</th><th className="num">Accessory income</th><th className="num">Expenses</th><th className="num">Profit</th></tr></thead>
                     <tbody>
                       {data.months.map((d) => (
                         <tr key={d.month}>
-                          <td>{fmtMonth(d.month)}</td><td className="num">{d.bills}</td><td className="num">{m(d.income)}</td><td className="num">{m(d.expenses)}</td>
+                          <td>{fmtMonth(d.month)}</td><td className="num">{d.bills}</td><td className="num">{d.accessory_bills}</td><td className="num">{m(d.income)}</td><td className="num">{m(d.accessory_income)}</td><td className="num">{m(d.expenses)}</td>
                           <td className={'num ' + (d.profit >= 0 ? 'pos' : 'neg')}><b>{m(d.profit)}</b></td>
                         </tr>
                       ))}
